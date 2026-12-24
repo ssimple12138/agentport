@@ -1,0 +1,30 @@
+{
+  "name": "agentport",
+  "version": "0.1.0",
+  "description": "CLI for scanning, sanitizing, compiling, syncing, and rolling back cross-agent coding habits.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "agentport": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@agentport/adapters": "workspace:*",
+    "@agentport/core": "workspace:*",
+    "commander": "^13.1.0",
+    "diff": "^7.0.0",
+    "picocolors": "^1.1.1",
+    "yaml": "^2.7.0"
+  }
+}

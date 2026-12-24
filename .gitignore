@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.private
+*.local.yaml
+.agentport-snapshots/
+.DS_Store
+Thumbs.db

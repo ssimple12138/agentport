@@ -1,0 +1,174 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { rollbackSnapshot, scanDlp } from '@agentport/core';
+import {
+  isClaudeHeadlessSuccess,
+  runInit,
+  runPreflight,
+  runSync,
+} from '../src/index.js';
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+describe('agentport CLI workflows (init -> dlp-check -> sync dry-run/apply -> rollback -> preflight)', () => {
+  it('scaffolds a DLP-clean CAP profile, previews dry-run diffs, applies with snapshot, and rolls back cleanly', async () => {
+    const profileDir = await makeTempDir('agentport-cli-profile-');
+    const targetDir = await makeTempDir('agentport-cli-target-');
+    const snapDir = await makeTempDir('agentport-cli-snaps-');
+    const fakeHome = await makeTempDir('agentport-cli-home-');
+
+    // 1. init
+    const initRes = await runInit({
+      dir: profileDir,
+      name: 'cli-e2e-profile',
+    });
+    expect(initRes.createdFiles).toContain('cap.yaml');
+
+    // 2. dlp-check passes cleanly on generated template
+    const dlpRes = await scanDlp(profileDir);
+    expect(dlpRes.passed).toBe(true);
+
+    // 3. Pre-existing file in targetDir to verify byte-level rollback
+    const preExistingClaudeMd = path.join(targetDir, 'CLAUDE.md');
+    await fs.writeFile(preExistingClaudeMd, '# Original User CLAUDE.md\n', 'utf8');
+
+    // 4. sync --dry-run produces diffs & degradation matrix without touching disk
+    const dryRun = await runSync({
+      profileDir,
+      targets: 'claude,codex,gemini,antigravity',
+      targetRoot: targetDir,
+      workspaceDir: targetDir,
+      homeDir: fakeHome,
+      snapshotDir: snapDir,
+      apply: false,
+      platform: 'win32',
+    });
+    expect(dryRun.blockedByDlp).toBe(false);
+    expect(dryRun.blockedByCompileErrors).toBe(false);
+    expect(dryRun.diffs.length).toBeGreaterThan(0);
+    expect(dryRun.degradationMatrix.length).toBeGreaterThan(0);
+    expect(await fs.readFile(preExistingClaudeMd, 'utf8')).toBe(
+      '# Original User CLAUDE.md\n',
+    );
+    await expect(
+      fs.access(path.join(targetDir, '.agents', 'hooks.json')),
+    ).rejects.toThrow();
+
+    // 5. sync --apply writes compiled projections + snapshot
+    const applied = await runSync({
+      profileDir,
+      targets: 'claude,codex,gemini,antigravity',
+      targetRoot: targetDir,
+      workspaceDir: targetDir,
+      homeDir: fakeHome,
+      snapshotDir: snapDir,
+      apply: true,
+      platform: 'win32',
+    });
+    expect(applied.snapshotId).toBeDefined();
+    expect(await fs.readFile(preExistingClaudeMd, 'utf8')).toContain(
+      'Core Collaboration Rules (L0)',
+    );
+    await expect(
+      fs.access(path.join(targetDir, '.agents', 'hooks', 'agy-hook-wrapper.mjs')),
+    ).resolves.toBeUndefined();
+
+    // 6. rollback restores original CLAUDE.md byte-for-byte and removes created AGY files
+    const rb = await rollbackSnapshot(snapDir, applied.snapshotId!);
+    expect(rb.verifiedBytes).toBe(true);
+    expect(await fs.readFile(preExistingClaudeMd, 'utf8')).toBe(
+      '# Original User CLAUDE.md\n',
+    );
+    await expect(
+      fs.access(path.join(targetDir, '.agents', 'hooks.json')),
+    ).rejects.toThrow();
+  });
+
+  it('blocks sync fail-closed when L1 profile contains a leaked secret', async () => {
+    const profileDir = await makeTempDir('agentport-cli-dlp-block-');
+    const targetDir = await makeTempDir('agentport-cli-dlp-target-');
+    await runInit({ dir: profileDir, name: 'leaked-profile' });
+    await fs.writeFile(
+      path.join(profileDir, 'rules', 'L0-core.md'),
+      `# Core\nLeaked key: ${'AKIA' + 'IOSFODNN7EXAMPLE'}\n`,
+      'utf8',
+    );
+
+    const res = await runSync({
+      profileDir,
+      targets: 'claude',
+      targetRoot: targetDir,
+      apply: true,
+    });
+    expect(res.blockedByDlp).toBe(true);
+    expect(res.appliedResults.length).toBe(0);
+  });
+
+  it('preflight probes local environment and enforces strict Claude headless success predicate', () => {
+    const report = runPreflight();
+    expect(report.nodeVersion).toBe(process.version);
+    expect(report.clis.some((c) => c.id === 'node' && c.installed)).toBe(true);
+
+    // OAuth expired returns subtype="success" with is_error=true and exitCode=1 -> MUST return false
+    expect(
+      isClaudeHeadlessSuccess(1, { subtype: 'success', is_error: true }),
+    ).toBe(false);
+    expect(
+      isClaudeHeadlessSuccess(0, { subtype: 'success', is_error: true }),
+    ).toBe(false);
+    expect(
+      isClaudeHeadlessSuccess(1, { subtype: 'success', is_error: false }),
+    ).toBe(false);
+    expect(
+      isClaudeHeadlessSuccess(0, { subtype: 'success', is_error: false }),
+    ).toBe(true);
+  });
+
+  it('compiled CLI binary returns non-zero exit code on dlp-check violation and 0 on clean dir', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const binPath = path.resolve(
+      process.cwd(),
+      'packages',
+      'cli',
+      'dist',
+      'bin.js',
+    );
+    const cleanDir = await makeTempDir('agentport-bin-clean-');
+    await fs.writeFile(path.join(cleanDir, 'ok.md'), '# Clean rule\n', 'utf8');
+
+    const okRun = spawnSync(process.execPath, [binPath, 'dlp-check', cleanDir, '--json'], {
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    expect(okRun.status).toBe(0);
+    expect(JSON.parse(okRun.stdout).passed).toBe(true);
+
+    const badDir = await makeTempDir('agentport-bin-bad-');
+    await fs.writeFile(
+      path.join(badDir, 'leak.md'),
+      `key=${'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6'}\n`,
+      'utf8',
+    );
+    const badRun = spawnSync(process.execPath, [binPath, 'dlp-check', badDir, '--json'], {
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    expect(badRun.status).toBe(2);
+    expect(JSON.parse(badRun.stdout).passed).toBe(false);
+  });
+});

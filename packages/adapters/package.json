@@ -1,0 +1,24 @@
+{
+  "name": "@agentport/adapters",
+  "version": "0.1.0",
+  "description": "Cross-agent compilers, explicit degradation matrix, and read-only environment scanner for Claude Code, Codex CLI, Gemini CLI, and Antigravity.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@agentport/core": "workspace:*",
+    "smol-toml": "^1.3.3",
+    "yaml": "^2.7.0"
+  }
+}
