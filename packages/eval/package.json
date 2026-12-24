@@ -1,0 +1,25 @@
+{
+  "name": "@agentport/eval",
+  "version": "0.1.0",
+  "description": "Cross-agent headless JSONL trace evaluation harness, deterministic & pairwise-blind grading, and Promptfoo exporter.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@agentport/adapters": "workspace:*",
+    "@agentport/core": "workspace:*",
+    "yaml": "^2.7.0",
+    "zod": "^3.24.2"
+  }
+}

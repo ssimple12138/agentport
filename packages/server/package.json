@@ -1,0 +1,28 @@
+{
+  "name": "@agentport/server",
+  "version": "0.1.0",
+  "description": "Local Hono daemon (127.0.0.1 + one-time token cookie exchange + SSE + local snapshot storage).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@agentport/adapters": "workspace:*",
+    "@agentport/core": "workspace:*",
+    "@agentport/eval": "workspace:*",
+    "@agentport/ingestor": "workspace:*",
+    "@hono/node-server": "^1.14.1",
+    "hono": "^4.7.6",
+    "zod": "^3.24.2"
+  }
+}

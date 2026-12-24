@@ -9,6 +9,9 @@ export default defineConfig({
     alias: {
       '@agentport/core': path.resolve(rootDir, 'packages/core/src/index.ts'),
       '@agentport/adapters': path.resolve(rootDir, 'packages/adapters/src/index.ts'),
+      '@agentport/eval': path.resolve(rootDir, 'packages/eval/src/index.ts'),
+      '@agentport/ingestor': path.resolve(rootDir, 'packages/ingestor/src/index.ts'),
+      '@agentport/server': path.resolve(rootDir, 'packages/server/src/index.ts'),
     },
   },
   test: {

@@ -4,8 +4,12 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
+      "@agentport/core/api": ["packages/core/src/api-types.ts"],
       "@agentport/core": ["packages/core/src/index.ts"],
-      "@agentport/adapters": ["packages/adapters/src/index.ts"]
+      "@agentport/adapters": ["packages/adapters/src/index.ts"],
+      "@agentport/eval": ["packages/eval/src/index.ts"],
+      "@agentport/ingestor": ["packages/ingestor/src/index.ts"],
+      "@agentport/server": ["packages/server/src/index.ts"]
     }
   },
   "include": [
@@ -13,6 +17,12 @@
     "packages/core/tests/**/*.ts",
     "packages/adapters/src/**/*.ts",
     "packages/adapters/tests/**/*.ts",
+    "packages/eval/src/**/*.ts",
+    "packages/eval/tests/**/*.ts",
+    "packages/ingestor/src/**/*.ts",
+    "packages/ingestor/tests/**/*.ts",
+    "packages/server/src/**/*.ts",
+    "packages/server/tests/**/*.ts",
     "packages/cli/src/**/*.ts",
     "packages/cli/tests/**/*.ts"
   ]
