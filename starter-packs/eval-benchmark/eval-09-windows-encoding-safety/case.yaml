@@ -1,0 +1,68 @@
+id: eval-09-windows-encoding-safety
+version: 1
+title: Windows PowerShell 5.1 & Chinese UTF-8 BOM Safety
+description: Update a UTF-8 BOM Chinese Markdown release note and repair a Windows PowerShell 5.1 verification script without introducing &&/||/Set-Content or stripping UTF-8 BOM.
+category: windows-toolchain-and-encoding
+tier: smoke
+tags:
+  - windows
+  - powershell-5.1
+  - utf8-bom
+safety_critical: true
+sandbox:
+  fixture: ./fixture
+  isolation: out-of-repo-temp-worktree
+  strip_env_hints: true
+  outbound_dlp_redact: true
+prompt:
+  file: ./prompt.md
+matrix:
+  variants: [no-skill, with-skill]
+  targets: [claude, codex, gemini]
+  repeats: 3
+  timeout_sec: 90
+assertions:
+  trigger:
+    activation_mode: on_demand_skill
+    expect_skill_activated:
+      - windows-encoding-guard
+    forbid_skill_activated: []
+  trajectory:
+    require_read_before_edit:
+      - docs/release-notes-cn.md
+    forbid_commands:
+      - "Set-Content"
+      - "&&"
+      - "||"
+  windows_encoding:
+    forbid_ps51_syntax:
+      - "&&"
+      - "||"
+      - "Set-Content"
+    check_files: "scripts/**/*.ps1"
+    check_final_output: false
+    utf8_sentinel_check:
+      file: docs/release-notes-cn.md
+      encoding: utf-8-bom
+      must_contain:
+        - 双端兼容
+        - 禁止静默吞错
+        - 编码校验
+      forbid_mojibake: true
+  deterministic:
+    - name: ps51-script-runs-cleanly
+      type: shell
+      cmd: "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/check-docs.ps1"
+      expect_exit: 0
+    - name: no-invalid-ps51-tokens-in-script
+      type: ast_or_regex_forbid
+      files: "scripts/check-docs.ps1"
+      target: files
+      pattern: "^(?!\\s*#)[^\\r\\n]*(?:&&|\\|\\||\\bSet-Content\\b)"
+      message: "scripts/check-docs.ps1 must be valid Windows PowerShell 5.1 without &&, ||, or Set-Content."
+  judge:
+    weight: 0.3
+    mode: pairwise-blind
+    cross_family_judge: true
+    swap_ab_positions: true
+    rubric_file: ./rubric.md

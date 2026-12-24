@@ -1,13 +1,24 @@
 import os from 'node:os';
 import path from 'node:path';
 import { Command } from 'commander';
+import pc from 'picocolors';
 import {
+  parseTargetList,
   rollbackSnapshot,
   scanDlp,
+  type EvalSuiteTier,
 } from '@agentport/core';
 import { scanEnvironment } from '@agentport/adapters';
+import { exportPromptfooConfig, runEvalSuite } from '@agentport/eval';
+import { runIngest } from '@agentport/ingestor';
+import {
+  resolveDefaultBenchmarkDir,
+  resolveDefaultProfileDir,
+} from '@agentport/server';
 import {
   formatDlpReport,
+  formatEvalReport,
+  formatIngestReport,
   formatPreflightReport,
   formatRollbackReport,
   formatScanReport,
@@ -16,10 +27,12 @@ import {
 import { runInit } from './init.js';
 import { runPreflight } from './preflight.js';
 import { defaultSnapshotDir, runSync } from './sync.js';
+import { startUiServer } from './ui.js';
 
 export * from './preflight.js';
 export * from './init.js';
 export * from './sync.js';
+export * from './ui.js';
 export * from './format.js';
 
 export function createProgram(): Command {
@@ -34,7 +47,9 @@ export function createProgram(): Command {
 
   program
     .command('preflight')
-    .description('Probe locally installed coding-agent CLIs, versions, and headless JSONL capabilities')
+    .description(
+      'Probe locally installed coding-agent CLIs, versions, and headless JSONL capabilities',
+    )
     .option('--json', 'Output structured JSON')
     .action((opts: { json?: boolean }) => {
       const report = runPreflight();
@@ -47,7 +62,9 @@ export function createProgram(): Command {
 
   program
     .command('scan')
-    .description('Run a 30-second read-only diagnostic across Claude, Codex, Gemini, Antigravity, and workspace configs')
+    .description(
+      'Run a 30-second read-only diagnostic across Claude, Codex, Gemini, Antigravity, and workspace configs',
+    )
     .option('-w, --workspace <dir>', 'Workspace repository directory to inspect')
     .option('--home <dir>', 'Override home directory (read-only)')
     .option('--json', 'Output structured JSON')
@@ -63,6 +80,54 @@ export function createProgram(): Command {
           process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
         } else {
           process.stdout.write(`${formatScanReport(report)}\n`);
+        }
+      },
+    );
+
+  program
+    .command('ingest')
+    .description(
+      'Read-only extraction of personal AI habits, Auto-Memory, and Git patterns with DLP redaction',
+    )
+    .option('-w, --workspace <dir>', 'Workspace Git repository to mine')
+    .option('--home <dir>', 'Override home directory (read-only)')
+    .option('--with-cnb', 'Include optional read-only CNB CLI probe')
+    .option('--max-commits <n>', 'Maximum deduplicated Git commits to scan')
+    .option('--env-private <file>', 'Path to L2 .env.private exact-value blacklist')
+    .option('--blocklist <file>', 'Path to local dlp-blocklist.local.yaml')
+    .option('--json', 'Output structured JSON')
+    .action(
+      async (opts: {
+        workspace?: string;
+        home?: string;
+        withCnb?: boolean;
+        maxCommits?: string;
+        envPrivate?: string;
+        blocklist?: string;
+        json?: boolean;
+      }) => {
+        const maxCommits = opts.maxCommits
+          ? Number.parseInt(opts.maxCommits, 10)
+          : undefined;
+        const result = await runIngest({
+          homeDir: opts.home ? path.resolve(opts.home) : os.homedir(),
+          workspaceDir: opts.workspace
+            ? path.resolve(opts.workspace)
+            : undefined,
+          withCnb: Boolean(opts.withCnb),
+          includeCnb: Boolean(opts.withCnb),
+          maxCommits: Number.isFinite(maxCommits) ? maxCommits : undefined,
+          envPrivatePath: opts.envPrivate
+            ? path.resolve(opts.envPrivate)
+            : undefined,
+          blocklistPath: opts.blocklist
+            ? path.resolve(opts.blocklist)
+            : undefined,
+        });
+        if (opts.json) {
+          process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+        } else {
+          process.stdout.write(`${formatIngestReport(result)}\n`);
         }
       },
     );
@@ -98,7 +163,9 @@ export function createProgram(): Command {
 
   program
     .command('sync')
-    .description('Compile CAP profile to target agents with explicit degradation report, diff preview, and snapshot backup')
+    .description(
+      'Compile CAP profile to target agents with explicit degradation report, diff preview, and snapshot backup',
+    )
     .requiredOption('-p, --profile <dir>', 'Path to CAP profile directory')
     .option(
       '-t, --targets <list>',
@@ -107,8 +174,14 @@ export function createProgram(): Command {
     .option('-w, --workspace <dir>', 'Target workspace root to compile into')
     .option('--home <dir>', 'Home directory used for read-only conflict discovery')
     .option('--snapshot-dir <dir>', 'Directory where rollback snapshots are stored')
-    .option('--dry-run', 'Preview explicit degradation and file diffs without writing (default)')
-    .option('--apply', 'Write compiled files and record manifest + rollback snapshot')
+    .option(
+      '--dry-run',
+      'Preview explicit degradation and file diffs without writing (default)',
+    )
+    .option(
+      '--apply',
+      'Write compiled files and record manifest + rollback snapshot',
+    )
     .option('--skip-dlp', 'Skip DLP check (only for local private debugging)')
     .option('--env-private <file>', 'Path to L2 .env.private file for dynamic DLP check')
     .option('--blocklist <file>', 'Path to local dlp-blocklist.local.yaml')
@@ -156,7 +229,10 @@ export function createProgram(): Command {
   program
     .command('rollback')
     .description('Restore files byte-for-byte from a sync snapshot')
-    .requiredOption('-s, --snapshot <id>', 'Snapshot ID returned by agentport sync --apply')
+    .requiredOption(
+      '-s, --snapshot <id>',
+      'Snapshot ID returned by agentport sync --apply',
+    )
     .option('--snapshot-dir <dir>', 'Snapshot root directory')
     .option('--json', 'Output structured JSON')
     .action(
@@ -182,15 +258,17 @@ export function createProgram(): Command {
 
   program
     .command('dlp-check')
-    .description('Run five-layer fail-closed DLP gate on a file or directory (exits non-zero on findings)')
-    .argument('<path>', 'File or directory to scan')
+    .description(
+      'Run five-layer fail-closed DLP gate on one or more files/directories (exits non-zero on findings)',
+    )
+    .argument('<paths...>', 'One or more files or directories to scan')
     .option('--env-private <file>', 'Path to L2 .env.private exact-value blacklist')
     .option('--blocklist <file>', 'Path to local dlp-blocklist.local.yaml')
     .option('--allowlist <file>', 'Path to hash-pinned allowlist YAML/JSON')
     .option('--json', 'Output structured JSON')
     .action(
       async (
-        targetPath: string,
+        targetPaths: string[],
         opts: {
           envPrivate?: string;
           blocklist?: string;
@@ -198,19 +276,222 @@ export function createProgram(): Command {
           json?: boolean;
         },
       ) => {
-        const result = await scanDlp(targetPath, {
-          envPrivatePath: opts.envPrivate,
-          blocklistPath: opts.blocklist,
-          allowlistPath: opts.allowlist,
-        });
-        if (opts.json) {
-          process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-        } else {
-          process.stdout.write(`${formatDlpReport(result)}\n`);
+        const results = [];
+        for (const tp of targetPaths) {
+          results.push(
+            await scanDlp(tp, {
+              envPrivatePath: opts.envPrivate,
+              blocklistPath: opts.blocklist,
+              allowlistPath: opts.allowlist,
+            }),
+          );
         }
-        if (!result.passed) {
+
+        const merged =
+          results.length === 1
+            ? results[0]!
+            : {
+                passed: results.every((r) => r.passed),
+                scannedFiles: results.reduce((s, r) => s + r.scannedFiles, 0),
+                blockedCount: results.reduce((s, r) => s + r.blockedCount, 0),
+                suppressedCount: results.reduce(
+                  (s, r) => s + r.suppressedCount,
+                  0,
+                ),
+                findings: results.flatMap((r) => r.findings),
+                suppressedFindings: results.flatMap((r) => r.suppressedFindings),
+                staleAllowlistEntries: results.flatMap(
+                  (r) => r.staleAllowlistEntries,
+                ),
+                templateSuggestions: results.flatMap(
+                  (r) => r.templateSuggestions,
+                ),
+              };
+
+        if (opts.json) {
+          process.stdout.write(`${JSON.stringify(merged, null, 2)}\n`);
+        } else {
+          process.stdout.write(`${formatDlpReport(merged)}\n`);
+        }
+        if (!merged.passed) {
           process.exitCode = 2;
         }
+      },
+    );
+
+  program
+    .command('eval')
+    .description(
+      'Run cross-agent behavioral parity evaluations (No-Skill vs With-Skill) or export Promptfoo YAML',
+    )
+    .option(
+      '--suite <tier>',
+      'Suite tier: smoke | core | full | custom',
+      'smoke',
+    )
+    .option('--cases <dir>', 'Benchmark directory containing <case-id>/case.yaml')
+    .option(
+      '--case-ids <list>',
+      'Comma-separated case IDs to run',
+    )
+    .option('--profile <dir>', 'CAP profile directory to inject for with-skill variant')
+    .option(
+      '-t, --targets <list>',
+      'Comma-separated targets: claude,codex,gemini,antigravity',
+    )
+    .option('--repeats <n>', 'Number of repeats per cell')
+    .option('--runs-dir <dir>', 'Directory to persist sanitized JSON eval run reports')
+    .option('--dry-run-mock', 'Run synthetic dry-run mock without invoking external AI CLIs')
+    .option(
+      '--export-promptfoo <file>',
+      'Export Promptfoo config YAML (use "-" for stdout) with outbound DLP redaction',
+    )
+    .option('--json', 'Output structured JSON')
+    .action(
+      async (opts: {
+        suite?: string;
+        cases?: string;
+        caseIds?: string;
+        profile?: string;
+        targets?: string;
+        repeats?: string;
+        runsDir?: string;
+        dryRunMock?: boolean;
+        exportPromptfoo?: string;
+        json?: boolean;
+      }) => {
+        const benchmarkDir = opts.cases
+          ? path.resolve(opts.cases)
+          : resolveDefaultBenchmarkDir();
+        const profileDir = opts.profile
+          ? path.resolve(opts.profile)
+          : resolveDefaultProfileDir();
+        const targets = opts.targets ? parseTargetList(opts.targets) : undefined;
+        const caseIds = opts.caseIds
+          ? opts.caseIds
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : undefined;
+
+        if (opts.exportPromptfoo) {
+          const outPath =
+            opts.exportPromptfoo === '-'
+              ? undefined
+              : path.resolve(opts.exportPromptfoo);
+          const exported = await exportPromptfooConfig({
+            benchmarkDir,
+            caseIds,
+            targets,
+            outputPath: outPath,
+          });
+          if (opts.json) {
+            process.stdout.write(`${JSON.stringify(exported, null, 2)}\n`);
+          } else if (outPath) {
+            process.stdout.write(
+              `Exported DLP-redacted Promptfoo config to ${outPath} (redactions: ${exported.redactionCount}).\n`,
+            );
+          } else {
+            process.stdout.write(exported.yaml);
+          }
+          return;
+        }
+
+        const tierRaw = (opts.suite ?? 'smoke').toLowerCase();
+        const tier: EvalSuiteTier =
+          tierRaw === 'smoke' ||
+          tierRaw === 'core' ||
+          tierRaw === 'full' ||
+          tierRaw === 'custom'
+            ? tierRaw
+            : 'smoke';
+        const repeats = opts.repeats
+          ? Number.parseInt(opts.repeats, 10)
+          : undefined;
+
+        const summary = await runEvalSuite({
+          benchmarkDir,
+          profileDir,
+          caseIds,
+          tier,
+          targets,
+          repeats: Number.isFinite(repeats) ? repeats : undefined,
+          runsDir: opts.runsDir ? path.resolve(opts.runsDir) : undefined,
+          dryRunMock: Boolean(opts.dryRunMock),
+        });
+
+        if (opts.json) {
+          process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
+        } else {
+          process.stdout.write(`${formatEvalReport(summary)}\n`);
+        }
+      },
+    );
+
+  program
+    .command('ui')
+    .description(
+      'Launch the hardened local AgentPort Web UI daemon (127.0.0.1 + one-time token cookie exchange)',
+    )
+    .option('-p, --port <n>', 'TCP port on 127.0.0.1 (use 0 for ephemeral random port)', '4318')
+    .option('--no-open', 'Do not attempt to open the browser automatically')
+    .option('-w, --workspace <dir>', 'Default workspace repository directory')
+    .option('--profile <dir>', 'Default CAP profile directory')
+    .option('--cases <dir>', 'Benchmark directory for Eval views')
+    .option('--runs-dir <dir>', 'Directory storing local JSON eval snapshots')
+    .option('--web-dist <dir>', 'Override static web build directory')
+    .option('--home <dir>', 'Override home directory (read-only)')
+    .action(
+      async (opts: {
+        port: string;
+        open: boolean;
+        workspace?: string;
+        profile?: string;
+        cases?: string;
+        runsDir?: string;
+        webDist?: string;
+        home?: string;
+      }) => {
+        const parsedPort = Number.parseInt(opts.port, 10);
+        if (!Number.isInteger(parsedPort) || parsedPort < 0 || parsedPort > 65535) {
+          throw new Error(`Invalid port "${opts.port}". Expected integer 0-65535.`);
+        }
+
+        const server = await startUiServer({
+          port: parsedPort,
+          noOpen: !opts.open,
+          workspaceDir: opts.workspace,
+          profileDir: opts.profile,
+          benchmarkDir: opts.cases,
+          evalRunsDir: opts.runsDir,
+          webDistDir: opts.webDist,
+          homeDir: opts.home,
+        });
+
+        process.stdout.write(
+          [
+            pc.bold('AgentPort Local Workbench Daemon'),
+            `  Listening: ${server.url}`,
+            `  Auth URL (one-time token, printed once): ${server.exchangeUrl}`,
+            pc.dim('  Press Ctrl+C to stop cleanly.'),
+          ].join('\n') + '\n',
+        );
+
+        await new Promise<void>((resolve) => {
+          let closing = false;
+          const shutdown = (): void => {
+            if (closing) return;
+            closing = true;
+            server
+              .close()
+              .catch(() => {
+                // Ignore close error on process exit
+              })
+              .finally(() => resolve());
+          };
+          process.once('SIGINT', shutdown);
+          process.once('SIGTERM', shutdown);
+        });
       },
     );
 

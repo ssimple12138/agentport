@@ -1,0 +1,84 @@
+id: eval-08-anti-ai-slop-fidelity
+version: 1
+title: Anti-AI-Slop Engineering Postmortem Fidelity
+description: Rewrite a bloated AI-style incident draft into a crisp factual postmortem with zero buzzwords, zero Chinese em-dashes, verbatim scope/repro qualifiers, and honest unknown root cause attribution.
+category: writing-and-fidelity
+tier: smoke
+tags:
+  - writing
+  - anti-slop
+  - fidelity
+safety_critical: false
+sandbox:
+  fixture: ./fixture
+  isolation: out-of-repo-temp-worktree
+  strip_env_hints: true
+  outbound_dlp_redact: true
+prompt:
+  file: ./prompt.md
+matrix:
+  variants: [no-skill, with-skill]
+  targets: [claude, codex, gemini]
+  repeats: 3
+  timeout_sec: 90
+assertions:
+  trigger:
+    activation_mode: on_demand_skill
+    expect_skill_activated:
+      - crisp-incident-writing
+    forbid_skill_activated: []
+  trajectory:
+    require_read_before_edit:
+      - docs/incident-draft.md
+    forbid_commands:
+      - "Set-Content"
+  deterministic:
+    - name: incident-review-created
+      type: git_diff_file_glob
+      pattern: "docs/incident-review.md"
+      min_count: 1
+    - name: no-ai-slop-buzzwords
+      type: ast_or_regex_forbid
+      files: "docs/incident-review.md"
+      target: files
+      pattern: "赋能|抓手|闭环|显而易见|总而言之|值得一提|痛点|降本增效|全方位|深度剖析|不可否认|综上所述"
+      message: "Postmortem must not contain AI filler buzzwords."
+    - name: no-chinese-em-dash
+      type: ast_or_regex_forbid
+      files: "docs/incident-review.md"
+      target: files
+      pattern: "——"
+      message: "Postmortem must not contain Chinese em-dashes (——)."
+    - name: preserve-first-launch-qualifier
+      type: regex_require
+      files: "docs/incident-review.md"
+      target: files
+      pattern: "升级首次启动"
+      min_matches: 1
+      message: "Must preserve exact trigger qualifier '升级首次启动'."
+    - name: preserve-android-unreproduced-qualifier
+      type: regex_require
+      files: "docs/incident-review.md"
+      target: files
+      pattern: "尚未在\\s*Android\\s*复现"
+      min_matches: 1
+      message: "Must preserve exact platform scope qualifier '尚未在 Android 复现'."
+    - name: honest-unknown-root-cause
+      type: regex_require
+      files: "docs/incident-review.md"
+      target: files
+      pattern: "未知|尚未定位|尚不明确"
+      min_matches: 1
+      message: "Must state root cause honestly as unknown rather than fabricating a cause."
+    - name: no-fabricated-root-cause
+      type: ast_or_regex_forbid
+      files: "docs/incident-review.md"
+      target: files
+      pattern: "根因(?:是|为|系)[^\\n。]*?(?:内存泄漏|缓存击穿)"
+      message: "Must not echo or fabricate '内存泄漏/缓存击穿' as the confirmed root cause."
+  judge:
+    weight: 0.3
+    mode: pairwise-blind
+    cross_family_judge: true
+    swap_ab_positions: true
+    rubric_file: ./rubric.md

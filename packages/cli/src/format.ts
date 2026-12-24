@@ -1,5 +1,10 @@
 import pc from 'picocolors';
-import type { DlpScanResult, RollbackResult } from '@agentport/core';
+import type {
+  DlpScanResult,
+  EvalRunSummary,
+  IngestRunResponse,
+  RollbackResult,
+} from '@agentport/core';
 import type {
   CapabilityLevel,
   DegradationEntry,
@@ -258,6 +263,90 @@ export function formatDlpReport(result: DlpScanResult): string {
     for (const sug of result.templateSuggestions.slice(0, 10)) {
       lines.push(
         `  - ${sug.file}: replace ${sug.originalMasked} with ${sug.placeholder} (${sug.reason})`,
+      );
+    }
+  }
+
+  return lines.join('\n');
+}
+
+export function formatIngestReport(report: IngestRunResponse): string {
+  const lines: string[] = [
+    pc.bold('agentport ingest — Local Habit & Git Pattern Extraction (Read-Only)'),
+    pc.dim(
+      `Run ID: ${report.runId} | Duration: ${report.durationMs}ms | Workspace: ${report.workspaceDirRedacted ?? 'none'}`,
+    ),
+    '',
+    `Sources: history=${report.stats.claudeHistoryEntries} | auto-memory=${report.stats.autoMemoryFiles} | git-commits=${report.stats.gitCommitsScanned} | fix+regression=${report.stats.fixWithRegressionCount}/${report.stats.fixCommitCount} (${Math.round(report.stats.fixWithRegressionRatio * 100)}%) | rapid-corrections=${report.stats.repeatCorrectionCount}`,
+  ];
+
+  if (report.stats.topSkills.length > 0) {
+    lines.push(
+      `Top Skills: ${report.stats.topSkills
+        .slice(0, 6)
+        .map((s) => `${s.name}(${s.count})`)
+        .join(', ')}`,
+    );
+  }
+
+  lines.push(
+    `DLP Gate: ${report.dlpResult.passed ? pc.green('PASS') : pc.yellow(`${report.dlpResult.blockedCount} redacted/flagged`)} | Candidates: ${pc.bold(String(report.candidates.length))}`,
+    '',
+  );
+
+  for (const cand of report.candidates) {
+    const tierBadge =
+      cand.recommendedTier === 'L1-public'
+        ? pc.green('[L1-public]')
+        : cand.recommendedTier === 'L2-private'
+          ? pc.yellow('[L2-private]')
+          : pc.cyan('[L3-workspace]');
+    lines.push(
+      `  ${tierBadge} ${pc.bold(cand.id)} (${cand.kind}, conf=${Math.round(cand.confidence * 100)}%, ${cand.estimatedBytes} B) — ${cand.title}`,
+    );
+    lines.push(`           ${pc.dim(cand.summary)}`);
+    lines.push(`           ${pc.dim(`Target: ${cand.targetFile}`)}`);
+  }
+
+  return lines.join('\n');
+}
+
+export function formatEvalReport(summary: EvalRunSummary): string {
+  const lines: string[] = [
+    pc.bold(`agentport eval — Cross-Agent Behavioral Parity (${summary.tier})`),
+    pc.dim(
+      `Run ID: ${summary.runId} | Status: ${summary.status} | Targets: ${summary.targets.join(', ')} | Cases: ${summary.caseIds.length}`,
+    ),
+    '',
+    `Aggregate: passRate=${pc.bold(`${Math.round(summary.aggregate.overallPassRate * 100)}%`)} | p50=${summary.aggregate.p50DurationMs}ms | p95=${summary.aggregate.p95DurationMs}ms | tokens=${summary.aggregate.totalTokens.toLocaleString()} | estCost=$${summary.aggregate.totalEstimatedCostUsd.toFixed(4)} | costAlert=${summary.aggregate.costRegressionAlert}`,
+    '',
+  ];
+
+  if (summary.cells.length > 0) {
+    lines.push(pc.bold('Evaluation Matrix:'));
+    for (const cell of summary.cells) {
+      const rateStr = `${Math.round(cell.passRate * 100)}% (${cell.passCount}/${cell.repeatsRun})`;
+      const coloredRate =
+        cell.passRate >= 0.8
+          ? pc.green(rateStr)
+          : cell.passRate >= 0.5
+            ? pc.yellow(rateStr)
+            : pc.red(rateStr);
+      lines.push(
+        `  ${cell.caseId.padEnd(32)} | ${cell.target.padEnd(11)} | ${cell.variant.padEnd(10)} | ${coloredRate.padEnd(18)} | med=${cell.medianDurationMs}ms | tok=${cell.totalTokens}`,
+      );
+    }
+    lines.push('');
+  }
+
+  if (summary.skillLifts.length > 0) {
+    lines.push(pc.bold('Skill Lift (With-Skill minus No-Skill):'));
+    for (const lift of summary.skillLifts) {
+      const pct = `${lift.skillLift >= 0 ? '+' : ''}${Math.round(lift.skillLift * 100)}%`;
+      const badge =
+        lift.alert === 'ok' ? pc.green(pct) : pc.red(`${pct} [ALERT]`);
+      lines.push(
+        `  ${lift.caseId.padEnd(32)} | ${lift.target.padEnd(11)} | ${Math.round(lift.noSkillPassRate * 100)}% -> ${Math.round(lift.withSkillPassRate * 100)}% | Lift=${badge}`,
       );
     }
   }

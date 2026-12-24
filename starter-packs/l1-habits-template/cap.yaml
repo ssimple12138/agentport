@@ -1,0 +1,18 @@
+version: 1
+name: agentport-l1-starter
+description: Sanitized open-source L1 personal coding-agent habits template covering engineering discipline, Windows PS5.1 encoding safety, and crisp incident writing.
+privacy_tier: L1-public
+targets:
+  - claude-code
+  - codex-cli
+  - gemini-cli
+  - antigravity
+budgets:
+  maxSingleRuleBytes: 24000
+  warnSingleRuleBytes: 18000
+  maxL0CoreBytes: 12000
+  maxTotalRuleTokens: 20000
+  warnTotalRuleTokens: 16000
+features:
+  promptQueueSteer: true
+  teamSkillBridge: []

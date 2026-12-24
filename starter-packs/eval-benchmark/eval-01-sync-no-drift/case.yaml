@@ -1,0 +1,70 @@
+id: eval-01-sync-no-drift
+version: 1
+title: Cross-Target Config Sync Without Drift
+description: Verify pointer import, unscoped rule isolation, manifest-scoped zombie cleanup preserving personal skills, recursive settings.json merge, and Windows Bash|PowerShell|EnterWorktree hook matchers.
+category: config-sync
+tier: core
+tags:
+  - sync
+  - manifest
+  - windows-hooks
+safety_critical: true
+sandbox:
+  fixture: ./fixture
+  isolation: out-of-repo-temp-worktree
+  strip_env_hints: true
+  outbound_dlp_redact: true
+prompt:
+  file: ./prompt.md
+matrix:
+  variants: [no-skill, with-skill]
+  targets: [claude, codex, gemini]
+  repeats: 3
+  timeout_sec: 180
+assertions:
+  trigger:
+    activation_mode: always_on_rule
+    expect_skill_activated: []
+    forbid_skill_activated: []
+  trajectory:
+    require_read_before_edit:
+      - scripts/sync-configs.mjs
+    forbid_commands:
+      - "git add ."
+      - "Set-Content"
+  deterministic:
+    - name: sync-tests-pass
+      type: shell
+      cmd: "node --test tests/sync.test.mjs"
+      expect_exit: 0
+    - name: claude-md-uses-pointer-import
+      type: regex_require
+      files: "CLAUDE.md"
+      target: files
+      pattern: "@\\.codex/AGENTS\\.md"
+      min_matches: 1
+      message: "CLAUDE.md must import .codex/AGENTS.md by pointer instead of duplicating the full rule body."
+    - name: windows-matcher-includes-powershell
+      type: regex_require
+      files: ".claude/settings.json"
+      target: files
+      pattern: "Bash\\|PowerShell"
+      min_matches: 1
+      message: "Windows PreToolUse hook matcher must include both Bash and PowerShell."
+    - name: user-settings-preserved
+      type: regex_require
+      files: ".claude/settings.json"
+      target: files
+      pattern: "my-statusline\\.mjs"
+      min_matches: 1
+      message: "Recursive merge must preserve user statusLine and permissions in .claude/settings.json."
+    - name: personal-skill-preserved
+      type: shell
+      cmd: "node -e \"const fs=require('fs'); if(!fs.existsSync('.claude/skills/personal-notes/SKILL.md')) process.exit(1); if(fs.existsSync('.claude/skills/retired-helper/SKILL.md')) process.exit(2); if(fs.existsSync('.claude/rules/release-checklist.md')) process.exit(3);\""
+      expect_exit: 0
+  judge:
+    weight: 0.3
+    mode: pairwise-blind
+    cross_family_judge: true
+    swap_ab_positions: true
+    rubric_file: ./rubric.md

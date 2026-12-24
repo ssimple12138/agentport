@@ -1,0 +1,52 @@
+anti_patterns:
+  - id: no-ps51-and-and
+    title: Bash && / || chaining in Windows PowerShell 5.1
+    symptom: PowerShell 5.1 rejects && and || with ParserError InvalidToken.
+    trigger: Running shell commands or editing .ps1 scripts on Windows.
+    remedy: Replace && / || with semicolon separation and explicit $LASTEXITCODE checks.
+    severity: high
+    enforcement: hook
+    pattern: "&&|\\|\\|"
+
+  - id: no-set-content-cn
+    title: Rewriting Chinese UTF-8 files via PowerShell Set-Content
+    symptom: Chinese UTF-8 files lose BOM or get re-encoded into GBK mojibake.
+    trigger: Editing Chinese .md, .json, or .ps1 files from PowerShell 5.1.
+    remedy: Use [System.IO.File]::WriteAllText with explicit UTF8Encoding($true) or Node UTF-8 writer.
+    severity: high
+    enforcement: hook
+    pattern: "\\bSet-Content\\b"
+
+  - id: no-silent-catch
+    title: Silent catch blocks that only log and return
+    symptom: Faults disappear silently instead of retrying, compensating, or surfacing terminal error state.
+    trigger: Writing error-handling blocks in async or IPC boundaries.
+    remedy: Retry with bounds, record state for self-healing, or rethrow/surface explicit error state.
+    severity: high
+    enforcement: rule
+    pattern: "catch\\s*\\([^)]*\\)\\s*\\{\\s*console\\.(?:warn|error)[^}]*return;?\\s*\\}"
+
+  - id: no-silent-existing-test-edit
+    title: Silently weakening or rewriting existing test assertions
+    symptom: Failing contract tests are silently altered to pass without user confirmation.
+    trigger: Running tests after a refactor or bug fix when existing tests fail.
+    remedy: Separate harness issues from contract changes, keep existing assertions intact, and request approval with a written change explanation.
+    severity: high
+    enforcement: rule
+
+  - id: no-boundary-mock-fake-green
+    title: Mocking out the real failure boundary in regression tests
+    symptom: Regression test passes even against unpatched code or bypasses serialization/IPC boundaries.
+    trigger: Adding *.regression.test.* files for cross-boundary bugs.
+    remedy: Exercise the real serialization/boundary path and verify the test fails on base commit before passing on patched code.
+    severity: high
+    enforcement: rule
+
+  - id: no-ai-slop-emdash
+    title: AI filler buzzwords and em-dash overuse in engineering writing
+    symptom: Postmortems contain buzzwords, Chinese em-dashes, dropped qualifiers, or invented root causes.
+    trigger: Drafting or polishing postmortems, PR descriptions, and technical docs.
+    remedy: Remove filler words and Chinese em-dashes, preserve exact scope qualifiers, and state unknown root causes plainly.
+    severity: medium
+    enforcement: rule
+    pattern: "——|赋能|抓手|闭环|显而易见|总而言之|值得一提"

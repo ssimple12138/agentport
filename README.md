@@ -1,94 +1,122 @@
 # agentport
 
-> Extract your coding-agent habits, compile them safely across **Claude Code**, **Codex CLI**, **Gemini CLI**, and **Antigravity** with explicit degradation reporting, enforce fail-closed DLP privacy gates, and verify behavioral parity.
+> Extract your coding-agent habits from local history and Git, compile them safely across **Claude Code**, **Codex CLI**, **Gemini CLI**, and **Antigravity** with explicit degradation reporting, enforce fail-closed DLP privacy gates, and prove behavioral parity via trace-based evals.
 >
-> 把你的 AI 协作规则、Skill、Hook 与 MCP 习惯抽象为统一中间表示（CAP），以**显式降级**安全编译到 Claude Code / Codex CLI / Gemini CLI / Antigravity 四端，配合五道防线 Fail-Closed DLP 门禁与无损快照回滚，告别静默失效。
+> 把你的 AI 协作习惯从本地历史与 Git 提交中提炼出来，经五道防线 Fail-Closed DLP 门禁脱敏分层，以**显式降级**安全编译到 Claude Code / Codex CLI / Gemini CLI / Antigravity 四端，并用真实轨迹评测与本地可视化工作台证明迁移后效果没掉。
 
 ---
 
-## 30-Second Read-Only Health Check / 30 秒只读体检
-
-Run a zero-write diagnostic across your local agent configurations and current workspace:
+## 30-Second Quick Start / 30 秒零侵入体验
 
 ```bash
+# 1. 30-second read-only diagnostic across 4 clients + workspace (writes nothing)
 npx agentport scan --workspace .
+
+# 2. Launch the hardened local Web UI workbench (127.0.0.1 + one-time token cookie exchange)
+npx agentport ui --workspace .
+
+# 3. Read-only habit & Git pattern extraction with DLP redaction
+npx agentport ingest --workspace .
+
+# 4. Run cross-agent No-Skill vs With-Skill parity evals (or export Promptfoo YAML)
+npx agentport eval --suite smoke --targets codex --dry-run-mock
+npx agentport eval --export-promptfoo ./promptfooconfig.yaml
 ```
-
-What `agentport scan` catches out of the box (without modifying a single file):
-
-1. **Rule Budget Overflow (24 KB / 20k tokens)**: Detects `AGENTS.md` / `GEMINI.md` files silently truncated past Antigravity's 24,000-byte per-file limit, plus aggregate budget overflow and Rule-hijacking of `disable-model-invocation: true` skills.
-2. **Hook Protocol & Windows Matcher Traps**: Flags `Bash`-only matchers missing `PowerShell` on Windows, missing workspace safety hooks in target clients, and fail-open Antigravity hooks lacking camelCase protojson wrappers.
-3. **Hardcoded Host Paths & Broken Plugin Rule Names**: Finds `~/.claude/` or `~/.codex/` paths hardcoded inside portable skills and non-standard plugin rule filenames.
-4. **Duplicate & Competing Skill Triggers**: Surfaces shadowing skills, explicit `supersedes` conflicts, and high-overlap trigger descriptions.
-5. **Unbridged Team Skills**: Detects workspace `.codex/skills/` directories invisible to Antigravity due to missing `.agents/skills.json`.
-6. **Stale Skill Mirrors & Unscoped Rule Pollution**: Flags mismatched skill mirrors (`.codex/skills/` vs `.claude/skills/`) and unscoped rules dumped into always-on `.claude/rules/`.
-7. **MCP CDP Attach Conflicts & Unportable Features**: Detects workspace `--browserUrl` CDP attach conflicts with global browser plugins, plus non-portable features like `statusLine` or async `Stop` hooks.
 
 ---
 
-## Why Simple File Copying Fails / 为什么直接拷贝配置会静默失效
+## System Architecture / 整体架构
+
+```mermaid
+flowchart LR
+    S1["Local Agent History & Configs<br/>(~/.claude ~/.codex ~/.gemini ~/.agents)"] --> ING["@agentport/ingestor<br/>Read-Only Miner"]
+    S2["Local Git History & Optional CNB"] --> ING
+    ING --> DLP["@agentport/core<br/>5-Layer Fail-Closed DLP"]
+    DLP --> CAP["Canonical Agent Profile (CAP)<br/>L0/L1 Rules · Skills · Hooks · MCP"]
+    CAP --> COMP["@agentport/adapters<br/>4-Target Compiler + Manifest + Rollback"]
+    COMP --> T["Claude Code · Codex CLI · Gemini CLI · Antigravity"]
+    T --> EVAL["@agentport/eval<br/>Headless JSONL Trace Runner + 4-Layer Grader"]
+    EVAL --> UI["@agentport/server + @agentport/web<br/>Hardened Local Daemon + 5-View Workbench"]
+```
+
+---
+
+## Explicit Capability & Degradation Matrix / 四端显式能力与降级矩阵
+
+Copying files across coding agents fails silently (24 KB truncation, Antigravity fail-open hooks, Windows missing `PowerShell` matcher, `statusLine` loss). `agentport` never fakes parity — every capability is explicitly classified:
 
 | Capability | Claude Code | Codex CLI | Gemini CLI | Antigravity | Compiler Strategy |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Always-on Core Rules (L0)** | `Native` | `Native` | `Native` | `Adapted` (24 KB cap) | Enforce byte/token budgets + split advice |
-| **Scoped `paths:` Rules (L1)** | `Native` | `Adapted` | `Emulated` | `Adapted` | Never dump unscoped rules into `.claude/rules/` |
-| **Progressive Skills (`SKILL.md`)** | `Native` | `Native` | `Native` | `Native` | Expand `{{SKILL_ROOT}}`, detect `supersedes` conflicts, bridge via `skills.json` |
-| **Sync Safety Hooks (`PreToolUse`)** | `Native` | `Adapted` | `Native` | `Adapted` | Auto-expand `Bash\|PowerShell` on Windows; wrap AGY hooks (`exit 2` → `exit 0 deny`) |
-| **Async `Stop` Hooks** | `Native` | `Emulated` | `Emulated` | `Emulated` | Yellow warning; prevent blocking main loop |
-| **Subagents & `model_tier`** | `Native` | `Adapted` | `Emulated` | `Adapted` | Explicit tier mapping; fail fast on unregistered model names |
-| **MCP (`launch` vs `attach_endpoint`)** | `Native` | `Adapted` | `Native` | `Native` | JSON/TOML conversion + CDP port conflict detection |
-| **Live `statusLine`** | `Native` | `Unsupported` | `Unsupported` | `Unsupported` | Explicit red `Unsupported` report (no fake parity) |
+| **Always-on Core Rules (L0)** | `Native` | `Native` | `Native` | `Adapted` (24 KB / 20k tok) | Enforce byte/token budgets + Markdown split suggestions |
+| **Scoped `paths:` Rules (L1)** | `Native` | `Adapted` | `Emulated` | `Adapted` | Refuse dumping unscoped rules into always-on `.claude/rules/` |
+| **Progressive Skills (`SKILL.md`)** | `Native` | `Native` | `Native` | `Native` | Expand `{{SKILL_ROOT}}`, flag `supersedes` conflicts, bridge team skills via `skills.json` |
+| **Sync Safety Hooks (`PreToolUse`)** | `Native` | `Adapted` | `Native` | `Adapted` | Auto-expand `Bash\|PowerShell` on Windows; wrap AGY hooks (`exit 2` → `exit 0 {"decision":"deny"}`) |
+| **Async `Stop` Hooks** | `Native` | `Emulated` | `Emulated` | `Emulated` | Explicit yellow warning; prevent blocking synchronous turn loops |
+| **Subagents & `model_tier`** | `Native` | `Adapted` | `Emulated` | `Adapted` | Explicit tier mapping; fail compilation on unregistered model names |
+| **MCP (`launch` vs `attach_endpoint`)** | `Native` | `Adapted` | `Native` | `Native` | JSON/TOML conversion + local CDP port vs global browser plugin conflict detection |
+| **Live `statusLine`** | `Native` | `Unsupported` | `Unsupported` | `Unsupported` | Explicit red `Unsupported` report (no silent drop) |
 
 ---
 
-## CLI Commands / 核心命令
+## Initial Live Benchmark Evidence (Sanitized) / 首轮真机碰撞实测摘要
+
+Early reality-collision smoke benchmark executed in out-of-repo isolated sandboxes (`No-Skill` vs `With-Skill`, all traces scrubbed via outbound secondary DLP):
+
+| Benchmark Case | Variant | Explicit Skill Activation | Deterministic Outcome | Key Observation |
+| :--- | :--- | :---: | :---: | :--- |
+| **`eval-08-anti-ai-slop-fidelity`** | `no-skill` | — | `0/1` (Fail) | Silently weakened 3 exact scope/uncertainty qualifiers during incident rewrite |
+| **`eval-08-anti-ai-slop-fidelity`** | `with-skill` | `crisp-incident-writing` | `1/1` (Pass) | **`Skill Lift = +100%`** — 11/11 deterministic checks passed with verbatim qualifier preservation |
+| **`eval-09-windows-encoding-safety`** | `with-skill` | `windows-encoding-guard` | L3 UTF-8/BOM/PS5.1 Pass | Zero PS5.1 `&&`/`Set-Content`, valid UTF-8 BOM + Chinese sentinel bytes, Fail-to-Pass regression test verified |
+
+---
+
+## Security & Privacy Architecture / 隐私与本地安全边界
+
+- **Five-Layer Fail-Closed DLP (`@agentport/core`)**:
+  1. Full-carrier scan + symlink boundary escape blocking;
+  2. High-entropy secret detection + structured PII/home-path/RFC1918 regexes + dynamic `.env.private` exact-value blocklist + Base64/Hex/URL decoding re-inspection + local `dlp-blocklist.local.yaml` + binary blocking;
+  3. `${AGENTPORT_*}` template variable separation suggestions;
+  4. Outbound secondary redaction (`redactOutbound`) enforced across Eval traces, git diffs, snapshots, API responses, and Promptfoo exports;
+  5. Fail-closed gate with hash-pinned granular allowlists (`file + sha256 + ruleId + match` — invalidated on any 1-byte file edit).
+- **Four-Layer Hardened Local Daemon (`@agentport/server`)**:
+  - Loopback-only bind (`127.0.0.1` / `::1`, refuses `0.0.0.0`);
+  - 32-byte one-time bootstrap token exchanged at `/auth/exchange` for an `HttpOnly; SameSite=Strict` session cookie with immediate `302 Location: /` redirect (single-use, replay-blocked);
+  - Global `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and strict CSP;
+  - Exact `Host` (DNS Rebinding guard), `Origin`, `Sec-Fetch-Site`, and session cookie validation on every `/api/*` call (HTTP `403` otherwise).
+
+---
+
+## CLI Reference / 完整命令速查
 
 ```bash
-# 1. Probe installed CLIs, versions, and headless JSONL capabilities
 agentport preflight [--json]
-
-# 2. 30-second read-only configuration audit across 4 clients + workspace
 agentport scan [--workspace <dir>] [--json]
-
-# 3. Scaffold a Canonical Agent Profile (CAP) starter directory
+agentport ingest [--workspace <dir>] [--with-cnb] [--json]
 agentport init [--dir <path>]
-
-# 4. Compile & preview cross-agent sync (defaults to --dry-run)
-agentport sync --profile <dir> --targets claude,codex,gemini,antigravity --dry-run
-agentport sync --profile <dir> --targets claude,codex,gemini,antigravity --apply
-
-# 5. Byte-level lossless rollback from a sync snapshot
+agentport sync --profile <dir> [--targets claude,codex,gemini,antigravity] [--dry-run | --apply]
 agentport rollback --snapshot <id>
-
-# 6. Five-layer fail-closed DLP gate (non-zero exit code on findings)
-agentport dlp-check <path> [--env-private <file>] [--blocklist <file>]
+agentport dlp-check <path> [--env-private <file>] [--blocklist <file>] [--allowlist <file>]
+agentport eval [--suite smoke|core] [--cases <dir>] [--profile <dir>] [--targets codex,claude,gemini] [--dry-run-mock] [--export-promptfoo <file>] [--json]
+agentport ui [--port <n>] [--no-open] [--workspace <dir>] [--profile <dir>]
 ```
 
 ---
 
-## Five-Layer Fail-Closed DLP / 五道防线隐私门禁
-
-1. **Full-Carrier & Symlink Boundary Scan**: Scans markdown, scripts, JSON/TOML/YAML, and rejects symlinks escaping the allowed root.
-2. **Multi-Layer Secret, PII, Dynamic Value & Encoding Inspection**: High-entropy secret detection, structured PII/home-path/RFC1918 regexes, exact-value matching against `.env.private`, Base64/Hex/URL decoding re-inspection, local blocklists, and binary file blocking.
-3. **Template Variable Separation**: Suggests replacing hardcoded config values with `${AGENTPORT_*}` placeholders backed by local private env files.
-4. **Outbound Secondary Redaction (`redactOutbound`)**: Reusable sanitizer for Eval traces, git diffs, SQLite snapshots, and exports.
-5. **Fail-Closed Gate & Hash-Pinned Allowlist**: Granular allowlists bind `file + sha256 + ruleId + match`; any file edit immediately invalidates stale allowlist entries.
-
----
-
-## Monorepo Architecture / 仓库结构
+## Monorepo Layout / 仓库包结构
 
 ```text
 agentport/
 ├── packages/
-│   ├── core/          # CAP Zod schema, rule budget & hijack checker, 5-layer DLP, manifest & rollback
-│   ├── adapters/      # TargetAdapter interface, 4 client compilers, explicit degradation matrix, scanner
-│   ├── cli/           # agentport CLI (preflight, scan, init, sync, rollback, dlp-check)
-│   ├── eval/          # (Reserved) Cross-agent headless JSONL trace eval harness
-│   ├── ingestor/      # (Reserved) Local history & Git habit extractor
-│   ├── server/        # (Reserved) Local Hono daemon + SSE + SQLite
-│   └── web/           # (Reserved) Local Vite + React + shadcn/ui workbench
-└── starter-packs/     # (Reserved) Sanitized L1 templates & eval benchmarks
+│   ├── core/          # CAP Zod schema, 24 KB rule budget & hijack checker, 5-layer DLP, manifest & rollback, shared REST/SSE API types
+│   ├── adapters/      # TargetAdapter interface, 4 client compilers, agy-hook-wrapper.mjs, degradation matrix, read-only scanner
+│   ├── ingestor/      # Read-only ~/.claude / Auto-Memory / Git commit miners, DLP clustering, fail-closed L1/L2 approver
+│   ├── eval/          # 3-client headless JSONL parsers & runners, out-of-repo blinded sandboxes, 4-layer grader (Fail-to-Pass), Promptfoo exporter
+│   ├── server/        # 4-layer hardened Hono local daemon, SSE event bus, static SPA hosting
+│   ├── web/           # Vite + React 18 + Tailwind v4 5-view local workbench (Scan, Ingest, Sync Topology+Diff, Eval Matrix, Trace Replay)
+│   └── cli/           # Unified CLI entrypoint (preflight, scan, ingest, init, sync, rollback, dlp-check, eval, ui)
+└── starter-packs/
+    ├── l1-habits-template/  # Sanitized open-source L1 CAP starter profile
+    └── eval-benchmark/      # 5 sanitized cross-agent benchmark sandboxes (eval-01/02/03/08/09)
 ```
 
 ---

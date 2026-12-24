@@ -1,0 +1,32 @@
+hooks:
+  - id: block-worktree-add
+    description: Block direct `git worktree add` commands that bypass managed worktree path conventions.
+    event: PreToolUse
+    capabilities:
+      - shell.exec
+      - worktree.create
+    command: node
+    args:
+      - hooks/block-worktree-add.cjs
+    timeoutSec: 10
+    async: false
+    failClosed: true
+    enabled: true
+    blockExitCode: 2
+    statusMessage: Checking worktree creation safety policy
+
+  - id: block-ps51-set-content
+    description: Block PowerShell Set-Content writes targeting Chinese Markdown or JSON documents.
+    event: PreToolUse
+    capabilities:
+      - shell.exec
+    command: node
+    args:
+      - -e
+      - "const fs=require('fs');const raw=fs.readFileSync(0,'utf8');if(/\\bSet-Content\\b/i.test(raw)&&/\\.md\\b|\\.json\\b/i.test(raw)){process.stderr.write('Blocked: Do not use PowerShell Set-Content on UTF-8 Markdown/JSON files. Use [IO.File]::WriteAllText with UTF8Encoding($true).\\n');process.exit(2);}"
+    timeoutSec: 10
+    async: false
+    failClosed: true
+    enabled: true
+    blockExitCode: 2
+    statusMessage: Checking Windows UTF-8 encoding safety
