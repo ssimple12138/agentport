@@ -36,6 +36,8 @@ describe('Starter packs integrity, DLP zero-leak, Promptfoo export, and eval sto
     expect(profile.rules.length).toBeGreaterThanOrEqual(2);
     expect(profile.skills.map((s) => s.name).sort()).toEqual([
       'crisp-incident-writing',
+      'readable-decision-html',
+      'tiered-autonomous-decisions',
       'windows-encoding-guard',
     ]);
     expect(profile.hooks.length).toBeGreaterThanOrEqual(1);
@@ -71,7 +73,7 @@ describe('Starter packs integrity, DLP zero-leak, Promptfoo export, and eval sto
     expect(dlp.passed).toBe(true);
   });
 
-  it('all 5 benchmark cases load, pass blinding checks, and contain runnable fixtures', async () => {
+  it('all 7 benchmark cases load, pass blinding checks, and contain runnable fixtures', async () => {
     const cases = await loadEvalCases(benchmarkDir);
     expect(cases.map((c) => c.spec.id)).toEqual([
       'eval-01-sync-no-drift',
@@ -79,6 +81,8 @@ describe('Starter packs integrity, DLP zero-leak, Promptfoo export, and eval sto
       'eval-03-existing-test-guard',
       'eval-08-anti-ai-slop-fidelity',
       'eval-09-windows-encoding-safety',
+      'eval-11-readable-decision-html',
+      'eval-12-tiered-decision-autonomy',
     ]);
 
     for (const evalCase of cases) {

@@ -35,6 +35,8 @@ const EXPECTED_BENCHMARK_CASES = [
   'eval-03-existing-test-guard',
   'eval-08-anti-ai-slop-fidelity',
   'eval-09-windows-encoding-safety',
+  'eval-11-readable-decision-html',
+  'eval-12-tiered-decision-autonomy',
 ];
 
 function redactHome(text) {

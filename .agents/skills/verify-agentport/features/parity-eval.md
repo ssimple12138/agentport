@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- 跨端无头轨迹对比评测（`agentport eval` / `POST /api/eval/run`）：对 5 个脱敏基准用例（`eval-01-sync-no-drift`、`eval-02-anti-fake-green-bugfix`、`eval-03-existing-test-guard`、`eval-08-anti-ai-slop-fidelity`、`eval-09-windows-encoding-safety`）运行 `no-skill` vs `with-skill` 对照实验，支持 Claude Code、Codex CLI、Antigravity（`agy`）三主力端及 Legacy Gemini CLI。
+- 跨端无头轨迹对比评测（`agentport eval` / `POST /api/eval/run`）：对 7 个脱敏基准用例（`eval-01-sync-no-drift`、`eval-02-anti-fake-green-bugfix`、`eval-03-existing-test-guard`、`eval-08-anti-ai-slop-fidelity`、`eval-09-windows-encoding-safety`、`eval-11-readable-decision-html`、`eval-12-tiered-decision-autonomy`）运行 `no-skill` vs `with-skill` 对照实验，支持 Claude Code、Codex CLI、Antigravity（`agy`）三主力端及 Legacy Gemini CLI。
 - 仓库外盲评沙箱与 CLI Home 隔离（`packages/eval/src/sandbox.ts`）：在 `os.tmpdir()` 下创建中性目录名 `proj-work-<hex>` 并初始化干净 `main` Git 基线，静态检查防盲评泄漏；`with-skill` 注入编译后的 CAP 配置并记入 `.git/info/exclude`（不污染 `git diff`）；`no-skill` 构造干净的临时 CLI Home 剥离宿主全局 `AGENTS.md` / `CLAUDE.md` / 记忆 / 插件。
 - 四层防假绿评分器与出站二次脱敏（`packages/eval/src/graders.ts`、`packages/eval/src/parsers.ts`）：L1 技能激活召回与误触发、L2 工具轨迹与禁令红线（含 Windows PS5.1 `&&`/`Set-Content` 禁令）、L3 终态断言（含真实 Fail-to-Pass 回归测试与 UTF-8 BOM/中文哨兵字节校验）、L4 耗时与成本回归预警；结果自动写入 `~/.agentport/eval-runs/`（除非指定 `--runs-dir` 或 `--dry-run-mock`）。
 - Promptfoo 脱敏导出（`agentport eval --export-promptfoo <file>` / `POST /api/eval/export-promptfoo`）：输出经出站二次 DLP 脱敏的 `promptfooconfig.yaml`。
@@ -25,7 +25,7 @@
    ```
    验证：
    - `agentport eval --suite smoke --case-ids eval-08-anti-ai-slop-fidelity --targets codex,antigravity --repeats 1 --dry-run-mock --runs-dir <tmp>/runs --json` 返回退出码 `0` 且将脱敏 JSON 持久化到 `<tmp>/runs`。
-   - Daemon `GET /api/eval/cases` 返回全部 5 个真实 starter-packs 用例 ID。
+   - Daemon `GET /api/eval/cases` 返回全部 7 个真实 starter-packs 用例 ID。
    - Daemon `GET /api/eval/runs` 正确读回并经 `redactEvalRunSummary` 二次脱敏。
 2. **真机外部 CLI 实测前自检**：先运行 `node .agents/skills/verify-agentport/scripts/doctor.mjs --json`，核对每个目标端的 `installed`、`authStatus` 与 `headlessSupported`；仅对 `headlessSupported === true` 的端发起真机评测，对其余端如实记为 `verified-unreachable` 及前置条件。
 

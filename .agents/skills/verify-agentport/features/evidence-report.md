@@ -2,9 +2,9 @@
 
 ## Sub-features
 
-- 一键生成单文件自包含 HTML 可视化验收报告（`agentport report --run <file> --out <file> [--meta <file>] [--title <text>] [--json]`）：兼容裸 `EvalRunSummary` JSON 与包装 `{ summary: EvalRunSummary }` 报告格式。
-- 自动缺陷诊断与五列问题表（`diagnoseEvalRunIssues`）：自动识别 CLI 超时/非零退出（P0）、硬红线违例（P0）、`with-skill` 缺失 L1 显式激活（P1）、跨端 Parity Gap > 10%（P1）及负向 Skill Lift（P1），按固定五列（`编号与问题`、`实测客观评级`、`证据形态`、`核心实测数字`、`决策建议`）渲染，并与已验证项列表（Section 2）、可交互评测矩阵与详情抽屉（Section 3，`id="ap-report-data"`）、内嵌 Base64 截图 Lightbox 画廊（Section 4，`id="ap-lightbox"`）联动。
-- 安全与离线硬约束：零外部 CDN/字体外链、全量 HTML/JSON-in-script XSS 转义、拦截 `javascript:` 等危险链接、对标题/摘要/轨迹/Diff 强制执行出站二次 DLP 脱敏。
+- 一键生成单文件自包含 CNB 易懂多标签 HTML 可视化验收与决策报告（`agentport report --run <file> --out <file> [--meta <file>] [--title <text>] [--json]`）：兼容裸 `EvalRunSummary` JSON 与包装 `{ summary: EvalRunSummary }` 报告格式。
+- 三标签分层体验（`role="tablist"`）：Tab 0「一眼看懂：结果、视频与待决」呈现一句话结论蓝框、最多 4 张大白话摘要数字卡、内嵌 `<video controls>` 演示视频与可点击章节时间点、红绿并排修前/修后对照（共享原生 `<dialog id="ap-lightbox">` 放大）、待拍板编号卡、五列问题与决策表（`编号与问题`、`实测客观评级`、`证据形态`、`核心实测数字`、`决策建议`），以及独立的「验证到什么程度 / 还没覆盖」「这次没动，等你以后定」「本轮自主决策日志」表；Tab 1「第 0 章 基础概念（多图少字）」内嵌 4 层证据金字塔与三件套分工 SVG 图解；Tab 2「技术明细（原始运行、轨迹与代码）」收纳已验证达标表、交互式实测对照表与抽屉（`id="ap-report-data"`）、补充截图与改动文件清单。
+- 安全与离线硬约束：零外部 CDN/字体外链、全量 HTML/JSON-in-script XSS 转义、拦截 `javascript:` 与外链视频地址、清洗自定义 SVG 脚本与事件属性、对全文强制执行出站二次 DLP 脱敏。
 
 源码入口：`packages/cli/src/report.ts`、`packages/eval/src/report-html.ts`、`packages/eval/src/store.ts`、`packages/cli/src/index.ts`。
 

@@ -1,6 +1,6 @@
 version: 1
 name: agentport-l1-starter
-description: Sanitized open-source L1 personal coding-agent habits template covering engineering discipline, Windows PS5.1 encoding safety, and crisp incident writing.
+description: Sanitized open-source L1 personal coding-agent habits template covering engineering discipline, Windows PS5.1 encoding safety, crisp incident writing, readable decision HTML reports, and four-tier autonomous decisions.
 privacy_tier: L1-public
 targets:
   - claude-code

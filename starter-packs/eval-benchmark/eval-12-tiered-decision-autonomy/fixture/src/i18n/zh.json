@@ -1,0 +1,9 @@
+{
+  "action": {
+    "retry": "重试",
+    "cancel": "取消"
+  },
+  "status": {
+    "retrying": "正在自动重试..."
+  }
+}

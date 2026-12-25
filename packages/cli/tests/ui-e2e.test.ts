@@ -59,7 +59,7 @@ afterEach(async () => {
 });
 
 describe('Wave 3 end-to-end CLI integration (ui daemon + eval + ingest)', () => {
-  it('starts `agentport ui --port 0 --no-open`, enforces 403 guards, exchanges cookie, serves built Web UI and all 5 real benchmarks, and shuts down cleanly', async () => {
+  it('starts `agentport ui --port 0 --no-open`, enforces 403 guards, exchanges cookie, serves built Web UI and all 7 real benchmarks, and shuts down cleanly', async () => {
     const binPath = path.resolve(
       process.cwd(),
       'packages',
@@ -182,7 +182,7 @@ describe('Wave 3 end-to-end CLI integration (ui daemon + eval + ingest)', () => 
       expect(rootPage.body).toContain('<div id="root">');
       expect(rootPage.body).not.toContain('Web UI dist not built yet');
 
-      // 6. GET /api/health & GET /api/eval/cases return 200 with all 5 real starter-packs benchmarks
+      // 6. GET /api/health & GET /api/eval/cases return 200 with all 7 real starter-packs benchmarks
       const healthRes = await httpGet({
         port,
         path: API_ROUTES.health,
@@ -207,6 +207,8 @@ describe('Wave 3 end-to-end CLI integration (ui daemon + eval + ingest)', () => 
         'eval-03-existing-test-guard',
         'eval-08-anti-ai-slop-fidelity',
         'eval-09-windows-encoding-safety',
+        'eval-11-readable-decision-html',
+        'eval-12-tiered-decision-autonomy',
       ]);
     } finally {
       if (child.exitCode === null && !child.killed) {

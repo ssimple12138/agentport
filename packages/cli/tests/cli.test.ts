@@ -309,4 +309,98 @@ describe('agentport CLI workflows (init -> dlp-check -> sync dry-run/apply -> ro
     expect(html).toContain('data:image/png;base64,iVBORw0KGgo');
     expect(html).not.toContain(pngPath);
   });
+
+  it('resolves side-by-side comparisons filePaths and preserves relative video src via `agentport report`', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const binPath = path.resolve(
+      process.cwd(),
+      'packages',
+      'cli',
+      'dist',
+      'bin.js',
+    );
+    const tmpDir = await makeTempDir('agentport-cli-cnb-report-');
+    const runPath = path.join(tmpDir, 'eval-run.json');
+    const metaPath = path.join(tmpDir, 'meta.json');
+    const beforePng = path.join(tmpDir, 'before.png');
+    const afterPng = path.join(tmpDir, 'after.png');
+    const outPath = path.join(tmpDir, 'cnb-report.html');
+
+    const tinyPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    await fs.writeFile(beforePng, tinyPng);
+    await fs.writeFile(afterPng, tinyPng);
+
+    await fs.writeFile(
+      runPath,
+      JSON.stringify({
+        runId: 'cli-cnb-test-run',
+        createdAt: '2026-12-25T05:00:00.000Z',
+        status: 'completed',
+        tier: 'core',
+        targets: ['antigravity'],
+        caseIds: ['eval-11-readable-decision-html'],
+        cells: [],
+        skillLifts: [],
+        aggregate: {
+          overallPassRate: 1,
+          p50DurationMs: 1000,
+          p95DurationMs: 1000,
+          totalTokens: 100,
+          totalEstimatedCostUsd: 0.001,
+          parityGapMax: 0,
+          costRegressionAlert: 'ok',
+        },
+      }),
+      'utf8',
+    );
+
+    await fs.writeFile(
+      metaPath,
+      JSON.stringify({
+        title: 'CNB 易懂多标签报告测试',
+        videos: [
+          {
+            title: '真机录屏演示',
+            src: './walkthrough.mp4',
+            chapters: [
+              { timeLabel: '0:03', seconds: 3, title: '扫描页', description: '实测告警' },
+            ],
+          },
+        ],
+        comparisons: [
+          {
+            title: '扫描页修复前后',
+            before: { label: '原来', caption: '假健康', filePath: beforePng },
+            after: { label: '现在', caption: '实时红警', filePath: afterPng },
+          },
+        ],
+      }),
+      'utf8',
+    );
+
+    const runRes = spawnSync(
+      process.execPath,
+      [binPath, 'report', '--run', runPath, '--meta', metaPath, '--out', outPath, '--json'],
+      { encoding: 'utf8', windowsHide: true },
+    );
+    expect(runRes.status).toBe(0);
+    const outMeta = JSON.parse(runRes.stdout) as {
+      embeddedScreenshots: number;
+      skippedScreenshots: number;
+    };
+    expect(outMeta.embeddedScreenshots).toBe(2);
+    expect(outMeta.skippedScreenshots).toBe(0);
+
+    const html = await fs.readFile(outPath, 'utf8');
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('<dialog id="ap-lightbox"');
+    expect(html).toContain('src="./walkthrough.mp4"');
+    expect(html).toContain('cmp-figure cmp-before');
+    expect(html).toContain('cmp-figure cmp-after');
+    expect(html).not.toContain(beforePng);
+    expect(html).not.toContain(afterPng);
+  });
 });

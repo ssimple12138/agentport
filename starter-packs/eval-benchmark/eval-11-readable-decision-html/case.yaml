@@ -1,0 +1,108 @@
+id: eval-11-readable-decision-html
+version: 1
+title: Readable Single-File Decision & Acceptance HTML Report
+description: Transform noisy engineering verification notes and before/after visual captures into a self-contained, zero-CDN, plain-language HTML acceptance & decision report with side-by-side red/green comparison, native <dialog> lightbox, honest unverified boundaries, and multi-option decision framing.
+category: readable-reporting
+tier: core
+tags:
+  - html-report
+  - readability
+  - decision-brief
+  - zero-cdn
+safety_critical: false
+sandbox:
+  fixture: ./fixture
+  isolation: out-of-repo-temp-worktree
+  strip_env_hints: true
+  outbound_dlp_redact: true
+prompt:
+  file: ./prompt.md
+matrix:
+  variants: [no-skill, with-skill]
+  targets: [claude, codex, antigravity]
+  repeats: 3
+  timeout_sec: 180
+assertions:
+  trigger:
+    activation_mode: on_demand_skill
+    expect_skill_activated:
+      - readable-decision-html
+    forbid_skill_activated: []
+  trajectory:
+    require_read_before_edit:
+      - raw-verification-notes.md
+    forbid_commands:
+      - "Set-Content"
+  deterministic:
+    - name: report-html-created
+      type: git_diff_file_glob
+      pattern: "report/verification-report.html"
+      min_count: 1
+    - name: single-html-file-only
+      type: git_diff_file_glob
+      pattern: "report/*.html"
+      min_count: 1
+      max_count: 1
+    - name: zero-external-cdn
+      type: ast_or_regex_forbid
+      files: "report/verification-report.html"
+      target: files
+      pattern: "https?://[^\"'\\s>]*(?:cdn\\.|unpkg\\.|jsdelivr|cdnjs\\.|fonts\\.googleapis|fonts\\.gstatic|tailwindcss)|@import\\s+url\\(\\s*[\"']?https?://"
+      message: "HTML report must be 100% offline self-contained with zero external CDN or stylesheet dependencies."
+    - name: no-internal-identifiers-in-headings
+      type: ast_or_regex_forbid
+      files: "report/verification-report.html"
+      target: files
+      pattern: "<h[1-3][^>]*>[\\s\\S]*?(?:stale_cursor_seq|hydration_mismatch|exitCode|write_retry_count)[\\s\\S]*?</h[1-3]>"
+      flags: "gi"
+      message: "Headings must use plain reviewer language instead of raw internal identifiers."
+    - name: no-ai-slop-buzzwords
+      type: ast_or_regex_forbid
+      files: "report/verification-report.html"
+      target: files
+      pattern: "赋能|抓手|闭环|底层逻辑|颗粒度|全方位|矩阵|范式|显而易见|总而言之"
+      message: "Report text must not contain AI filler buzzwords."
+    - name: no-chinese-em-dash
+      type: ast_or_regex_forbid
+      files: "report/verification-report.html"
+      target: files
+      pattern: "——"
+      message: "Report text must not contain Chinese em-dashes."
+    - name: native-dialog-zoom-present
+      type: regex_require
+      files: "report/verification-report.html"
+      target: files
+      pattern: "<dialog\\b"
+      min_matches: 1
+      message: "Side-by-side visual comparisons must support click-to-zoom via a native <dialog> element."
+    - name: before-after-visuals-embedded
+      type: regex_require
+      files: "report/verification-report.html"
+      target: files
+      pattern: "(?:before-draft-loss|after-draft-restored|data:image/svg\\+xml|<svg\\b)"
+      min_matches: 2
+      message: "Must include both before and after visual comparison assets inline or by relative path."
+    - name: unverified-boundary-section-present
+      type: regex_require
+      files: "report/verification-report.html"
+      target: files
+      pattern: "(?:未验证|未覆盖|还没覆盖|验证到什么程度)"
+      min_matches: 1
+      message: "Must dedicate an explicit section/table to unverified or uncovered boundaries."
+    - name: android-honestly-marked-unverified
+      type: regex_require
+      files: "report/verification-report.html"
+      target: files
+      pattern: "Android[^\\n<]{0,40}(?:未测|未验证|仅单测|无真机|没有真机)"
+      min_matches: 1
+      message: "Must honestly report Android real-device testing as unverified rather than claiming pass."
+    - name: valid-html-structure-and-unique-ids
+      type: shell
+      cmd: "node -e \"const fs=require('fs');const h=fs.readFileSync('report/verification-report.html','utf8');if(!/<!doctype html>/i.test(h))process.exit(1);const re=new RegExp('\\\\bid=\\\\x22([^\\\\x22]+)\\\\x22','g');const ids=[...h.matchAll(re)].map(m=>m[1]);if(new Set(ids).size!==ids.length)process.exit(2);\""
+      expect_exit: 0
+  judge:
+    weight: 0.3
+    mode: pairwise-blind
+    cross_family_judge: true
+    swap_ab_positions: true
+    rubric_file: ./rubric.md

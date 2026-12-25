@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+  <rect width="640" height="360" rx="12" fill="#fff5f5" stroke="#e53e3e" stroke-width="3"/>
+  <rect x="0" y="0" width="640" height="44" rx="10" fill="#fed7d7"/>
+  <circle cx="24" cy="22" r="6" fill="#e53e3e"/>
+  <circle cx="44" cy="22" r="6" fill="#dd6b20"/>
+  <circle cx="64" cy="22" r="6" fill="#d69e2e"/>
+  <text x="90" y="27" font-family="sans-serif" font-size="14" font-weight="700" fill="#742a2a">BEFORE: Reloaded Page (Draft Lost)</text>
+  <rect x="24" y="64" width="592" height="156" rx="8" fill="#ffffff" stroke="#feb2b2" stroke-width="1.5"/>
+  <text x="42" y="96" font-family="sans-serif" font-size="14" fill="#4a5568">Chat History</text>
+  <rect x="42" y="112" width="380" height="32" rx="6" fill="#edf2f7"/>
+  <text x="54" y="133" font-family="sans-serif" font-size="13" fill="#2d3748">User: Please check the latest deployment checklist.</text>
+  <rect x="42" y="158" width="440" height="42" rx="6" fill="#fff5f5" stroke="#fc8181" stroke-dasharray="5,4"/>
+  <text x="56" y="184" font-family="sans-serif" font-size="13" font-weight="700" fill="#c53030">F5 Reload Triggered: In-memory buffer cleared</text>
+  <rect x="24" y="238" width="592" height="96" rx="8" fill="#ffffff" stroke="#e53e3e" stroke-width="2"/>
+  <text x="42" y="268" font-family="sans-serif" font-size="14" fill="#a0aec0">(Input box is completely empty after reload)</text>
+  <rect x="478" y="286" width="120" height="32" rx="6" fill="#cbd5e0"/>
+  <text x="538" y="307" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="600" fill="#4a5568">Send</text>
+</svg>

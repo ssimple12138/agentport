@@ -503,4 +503,184 @@ describe('generateEvidenceReportHtml & report diagnostics', () => {
     expect(extracted?.runId).toBe(raw.runId);
     expect(extracted?.cells.length).toBe(raw.cells.length);
   });
+
+  it('renders CNB multi-tab layout with video chapters, red/green comparisons, native <dialog>, chapter-0 SVGs, unique IDs, and zero AI buzzwords/em-dashes', () => {
+    const run = makeSampleEvalRun();
+    const html = generateEvidenceReportHtml({
+      title: '跨端迁移验收与待决汇报',
+      subtitle: 'Windows 11 本机实测 · 2026-12-25',
+      summaryBox: {
+        lead: '一句话结论',
+        tone: 'info',
+        text: 'Antigravity 带技能 5 题全过，Codex 目前通过 1 题，还有 2 件事等你拍板。',
+      },
+      run,
+      autoDiagnose: false,
+      videos: [
+        {
+          id: 'live-demo',
+          title: '34 秒真机操作录屏',
+          src: './agentport-live-walkthrough.mp4',
+          durationLabel: '34 秒',
+          specsLabel: '1280×800 · H.264',
+          chapters: [
+            { timeLabel: '0:03', seconds: 3, title: '资产扫描', description: '实时红黄告警' },
+            { timeLabel: '0:15', seconds: 15, title: '跨端同步', description: '降级拓扑图与并排对比' },
+          ],
+        },
+        {
+          id: 'unsafe-video',
+          title: '非法视频外链应被拦截',
+          src: 'https://cdn.example.com/evil.mp4',
+        },
+      ],
+      comparisons: [
+        {
+          id: 'cmp-sync',
+          title: '跨端同步页修前与修后',
+          before: {
+            label: '原来',
+            caption: '点击后整页白屏崩溃。',
+            dataUri: TINY_PNG_DATA_URI,
+          },
+          after: {
+            label: '现在',
+            caption: '11 节点降级拓扑图与并排对比正常展示。',
+            dataUri: TINY_PNG_DATA_URI,
+          },
+        },
+      ],
+      pendingDecisions: [
+        {
+          title: '是否立刻给 Codex 补命令拦截钩子',
+          context: '只靠文字规则拦不住 Windows 惯性写入命令。',
+          recommendation: '优先补齐拦截钩子并重跑 7 道核心题。',
+          ifDisagree: '后续切去 Codex 写中文文件时仍可能出现乱码。',
+          options: [
+            {
+              label: '方案 A：补齐拦截钩子并重跑',
+              recommended: true,
+              whatHappens: '违规命令在执行前即被挡回并自纠。',
+              costOrTradeoff: '新增约半天适配与回归时间。',
+            },
+            {
+              label: '方案 B：维持现状暂不动',
+              whatHappens: '仅靠文案提示，无法保证硬拦截。',
+              costOrTradeoff: '零开发成本，但存在编码回归风险。',
+            },
+          ],
+        },
+      ],
+      issues: [
+        {
+          id: '#1',
+          title: 'Codex 在两道复杂题上超过 120 秒被中途强杀',
+          severity: 'P0',
+          evidenceType: '无头运行退出日志',
+          coreMetrics: '2 题超时（122.3 秒）',
+          recommendation: '把超时上限调回 180 秒并开启项目信任。',
+          ifDisagree: '两道多步骤题无法完整跑完。',
+          linkedCell: {
+            caseId: 'eval-01-sync-no-drift',
+            target: 'codex-cli',
+            variant: 'with-skill',
+          },
+        },
+      ],
+      coverageBoundaries: [
+        {
+          scope: 'Antigravity 真机 5 核心题',
+          level: 'real-run',
+          detail: '5/5 全过，完整轨迹与 diff 已存档。',
+        },
+        {
+          scope: 'Claude Code 真机实跑',
+          level: 'unverified',
+          detail: '本机账号登录已过期，暂未跑真机。',
+        },
+      ],
+      deferredItems: [
+        {
+          item: '旧版 Gemini 命令行兼容',
+          whyUntouched: '本机未安装且已列为旧版兼容。',
+          whenToRevisit: '有人明确需要旧版时再看。',
+        },
+      ],
+      autonomousDecisions: [
+        {
+          tier: 'L2',
+          decision: '把 20 次详细交互表收进后置技术明细标签页',
+          basis: '保证首屏 10 秒看懂结论与视频。',
+          rollbackCost: '改回单页铺开仅需调整 1 个模板函数。',
+        },
+      ],
+      changedFiles: [
+        { file: 'packages/eval/src/report-html.ts', summary: '升级为多标签易懂风格单文件 HTML 报告生成器' },
+      ],
+    });
+
+    // CNB warm aesthetic + multi-tab roles + native <dialog>
+    expect(html).toContain('#f4f5f1');
+    expect(html).toContain('max-width: 1120px');
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('一眼看懂：结果、视频与待决');
+    expect(html).toContain('第 0 章 基础概念（多图少字）');
+    expect(html).toContain('技术明细（原始运行、轨迹与代码）');
+    expect(html).toContain('<dialog id="ap-lightbox"');
+
+    // Video block with safe relative src & chapters; external http video blocked
+    expect(html).toContain('<video id="live-demo-player" controls');
+    expect(html).toContain('src="./agentport-live-walkthrough.mp4"');
+    expect(html).toContain('data-seek-sec="15"');
+    expect(html).not.toContain('https://cdn.example.com/evil.mp4');
+
+    // Side-by-side red/green comparisons & honest sections
+    expect(html).toContain('cmp-figure cmp-before');
+    expect(html).toContain('cmp-figure cmp-after');
+    expect(html).toContain('验证到什么程度 / 还没覆盖');
+    expect(html).toContain('这次没动，等你以后定');
+    expect(html).toContain('本轮自主决策日志（L1 / L2 没打扰你）');
+    expect(html).toContain('只需你拍板的 1 件事');
+
+    // Built-in Chapter 0 inline SVGs
+    expect(html).toContain('4 层验证证据可信度金字塔');
+    expect(html).toContain('录屏、项目自检与跨端对照三件套分工图');
+
+    // Unique DOM id check & zero broken internal #anchors
+    const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    const idSet = new Set(ids);
+    const brokenAnchors = [...html.matchAll(/href="#([^"]+)"/g)]
+      .map((m) => m[1]!)
+      .filter((a) => !idSet.has(a));
+    expect(brokenAnchors).toEqual([]);
+
+    // Zero Chinese em-dash and zero AI buzzwords in generated Chinese narrative
+    const visibleHtml = html.replace(/<script\b[\s\S]*?<\/script>/gi, '');
+    expect(visibleHtml).not.toContain('——');
+    expect(visibleHtml).not.toMatch(/赋能|抓手|闭环|底层逻辑|颗粒度|全方位|矩阵|范式/);
+
+    // Inline script parses cleanly
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    expect(scripts.length).toBe(1);
+    expect(() => new Function(scripts[0]![1]!)).not.toThrow();
+  });
+
+  it('sanitizes custom inline SVG in conceptTab against script injection and inline event handlers', () => {
+    const html = generateEvidenceReportHtml({
+      title: 'SVG 安全测试',
+      conceptTab: {
+        diagrams: [
+          {
+            title: '自定义图',
+            svgMarkup:
+              '<svg viewBox="0 0 100 100"><script>alert(1)</script><rect width="50" height="50" onclick="alert(2)" /></svg>',
+          },
+        ],
+      },
+    });
+    expect(html).toContain('<rect width="50" height="50"');
+    expect(html).not.toContain('alert(1)');
+    expect(html).not.toContain('onclick=');
+  });
 });

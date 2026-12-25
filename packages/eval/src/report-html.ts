@@ -16,7 +16,7 @@ export type EvidenceIssueSeverity = 'P0' | 'P1' | 'P2';
 export interface EvidenceIssue {
   /** Issue identifier such as "#1", "#2" */
   id: string;
-  /** Concise problem statement shown in Column 1 */
+  /** Concise plain-language problem statement shown in Column 1 */
   title: string;
   /** Severity tier rendered as a semantic pill */
   severity: EvidenceIssueSeverity;
@@ -26,13 +26,15 @@ export interface EvidenceIssue {
   evidenceType: string;
   /** Column 4: Core measured numbers */
   coreMetrics: string;
-  /** Column 5: Actionable engineering decision / recommendation */
+  /** Column 5: Actionable recommendation */
   recommendation: string;
+  /** Optional consequence if the reviewer disagrees or chooses not to apply the recommendation */
+  ifDisagree?: string;
   /** Optional detailed root-cause & reproduction notes rendered in the anchored detail card */
   detail?: string;
   /** Optional explicit anchor ID; auto-derived from `id` if omitted */
   anchorId?: string;
-  /** Optional pointer into Section 3 interactive matrix cell */
+  /** Optional pointer into Tab 2 interactive table cell */
   linkedCell?: {
     caseId: string;
     target: string;
@@ -73,26 +75,140 @@ export interface EvidenceKpiCard {
   tone?: 'danger' | 'warn' | 'success' | 'info' | 'neutral';
 }
 
+export interface EvidenceSummaryBox {
+  lead?: string;
+  text: string;
+  tone?: 'info' | 'warn' | 'success';
+}
+
+export interface EvidenceVideoChapter {
+  timeLabel: string;
+  seconds: number;
+  title: string;
+  description: string;
+}
+
+export interface EvidenceVideo {
+  id?: string;
+  title: string;
+  subtitle?: string;
+  /** Relative local path (e.g. "./demo.mp4") or validated data:video/* URI */
+  src: string;
+  durationLabel?: string;
+  specsLabel?: string;
+  caption?: string;
+  chapters?: EvidenceVideoChapter[];
+}
+
+export interface EvidenceComparisonSide {
+  label: string;
+  caption: string;
+  dataUri?: string;
+  filePath?: string;
+}
+
+export interface EvidenceComparisonPair {
+  id?: string;
+  title: string;
+  summary?: string;
+  before: EvidenceComparisonSide;
+  after: EvidenceComparisonSide;
+}
+
+export interface EvidenceDecisionOption {
+  label: string;
+  recommended?: boolean;
+  whatHappens: string;
+  costOrTradeoff: string;
+}
+
+export interface EvidencePendingDecision {
+  id?: string;
+  title: string;
+  context: string;
+  recommendation: string;
+  ifDisagree: string;
+  options?: EvidenceDecisionOption[];
+}
+
+export interface EvidenceCoverageItem {
+  scope: string;
+  level: 'real-run' | 'unit-test' | 'code-check' | 'unverified';
+  levelLabel?: string;
+  detail: string;
+}
+
+export interface EvidenceDeferredItem {
+  item: string;
+  whyUntouched: string;
+  whenToRevisit: string;
+}
+
+export interface EvidenceAutonomousDecision {
+  tier: 'L1' | 'L2';
+  decision: string;
+  basis: string;
+  rollbackCost: string;
+}
+
+export interface EvidenceConceptDiagram {
+  id?: string;
+  title: string;
+  subtitle?: string;
+  preset?: 'evidence-pyramid' | 'three-piece-toolkit';
+  svgMarkup?: string;
+  takeaway?: string;
+}
+
+export interface EvidenceConceptTab {
+  tabLabel?: string;
+  intro?: string;
+  diagrams?: EvidenceConceptDiagram[];
+}
+
+export interface EvidenceChangedFile {
+  file: string;
+  summary: string;
+}
+
 export interface EvidenceReportInput {
   title?: string;
   subtitle?: string;
   generatedAt?: string;
   environmentSummary?: string;
-  /** EvalRunSummary driving Section 3 interactive matrix & auto-diagnosis */
+  /** Plain-language one-sentence conclusion box at the top of Tab 0 */
+  summaryBox?: EvidenceSummaryBox;
+  /** EvalRunSummary driving Tab 2 interactive table & auto-diagnosis */
   run?: EvalRunSummary;
-  /** Structured issues list for Section 1 (strictly 5 columns) */
+  /** Structured issues list (strictly 5 columns) */
   issues?: EvidenceIssue[];
   /** Auto-diagnose issues from `run` when `issues` is omitted or empty (default true when `issues` is undefined) */
   autoDiagnose?: boolean;
-  /** Verified passing items for Section 2 */
+  /** Verified passing items for Tab 2 */
   verifications?: EvidenceVerificationItem[];
-  /** Optional inline visual evidence gallery (Section 4) */
+  /** Embedded live walkthrough video blocks shown in Tab 0 */
+  videos?: EvidenceVideo[];
+  /** Side-by-side red (before) vs green (after) visual comparison pairs shown in Tab 0 */
+  comparisons?: EvidenceComparisonPair[];
+  /** Optional extra screenshots shown in Tab 2 gallery (all share native <dialog> lightbox) */
   screenshots?: EvidenceScreenshot[];
-  /** Optional custom 5 KPI summary cards at top */
+  /** Numbered human decision cards in Tab 0 */
+  pendingDecisions?: EvidencePendingDecision[];
+  /** Honest verification coverage & unverified boundaries table in Tab 0 */
+  coverageBoundaries?: EvidenceCoverageItem[];
+  /** Untouched deferred items table in Tab 0 ("这次没动，等你以后定") */
+  deferredItems?: EvidenceDeferredItem[];
+  /** L1/L2 autonomous decision log table in Tab 0 */
+  autonomousDecisions?: EvidenceAutonomousDecision[];
+  /** Chapter 0 visual concepts configuration for Tab 1 */
+  conceptTab?: EvidenceConceptTab;
+  /** Optional concise changed-files table in Tab 2 */
+  changedFiles?: EvidenceChangedFile[];
+  /** Optional top headline cards (strictly capped to 4 in Tab 0 for 10-second readability) */
   kpiCards?: EvidenceKpiCard[];
   /** Optional outbound DLP options */
   dlpOptions?: RedactOutboundOptions;
-  /** Optional key-value metadata chips rendered in report header */
+  /** Optional key-value metadata chips tucked cleanly in Tab 2 */
   metadata?: Record<string, string>;
 }
 
@@ -104,7 +220,13 @@ const TARGET_LABELS: Record<string, string> = {
 };
 
 const VALID_IMAGE_DATA_URI_RE =
-  /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+  /^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+
+const VALID_VIDEO_DATA_URI_RE =
+  /^data:video\/(?:mp4|webm|ogg);base64,[A-Za-z0-9+/=]+$/;
+
+const SAFE_RELATIVE_MEDIA_RE =
+  /^(?:\.{1,2}\/)?(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:mp4|webm|ogg)$/i;
 
 export function escapeHtml(input: unknown): string {
   return String(input ?? '')
@@ -137,12 +259,50 @@ function sanitizeSafeUrl(url: string | undefined): string | null {
   return null;
 }
 
+function sanitizeSafeVideoSrc(src: string | undefined): {
+  kind: 'relative' | 'data-uri';
+  value: string;
+} | null {
+  if (!src) return null;
+  const trimmed = src.trim();
+  if (!trimmed) return null;
+  if (VALID_VIDEO_DATA_URI_RE.test(trimmed)) {
+    return { kind: 'data-uri', value: trimmed };
+  }
+  if (SAFE_RELATIVE_MEDIA_RE.test(trimmed)) {
+    return { kind: 'relative', value: trimmed };
+  }
+  return null;
+}
+
+function sanitizeInlineSvg(rawSvg: string | undefined): string {
+  if (!rawSvg) return '';
+  const trimmed = rawSvg.trim();
+  if (!/^<svg\b/i.test(trimmed) || !/<\/svg>\s*$/i.test(trimmed)) {
+    return '';
+  }
+  return trimmed
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '');
+}
+
 function toSafeAnchorId(prefix: string, raw: string, index: number): string {
   const slug = raw
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return `${prefix}-${slug || String(index + 1)}`;
+}
+
+function makeUniqueId(base: string, used: Set<string>): string {
+  let candidate = base;
+  let n = 2;
+  while (used.has(candidate)) {
+    candidate = `${base}-${n++}`;
+  }
+  used.add(candidate);
+  return candidate;
 }
 
 function formatTargetLabel(target: string): string {
@@ -211,10 +371,11 @@ export function diagnoseEvalRunIssues(run: EvalRunSummary): EvidenceIssue[] {
       title: `${targetsList} 执行超时或非零退出（${casesList}）`,
       severity: 'P0',
       ratingLabel: 'P0 · 必改',
-      evidenceType: '无头 CLI 退出码与超时日志',
-      coreMetrics: `${execFailures.length} 单元失败 · 最高耗时 ${formatDurationSec(maxSec)}`,
+      evidenceType: '无头命令行退出码与超时日志',
+      coreMetrics: `${execFailures.length} 组失败 · 最高耗时 ${formatDurationSec(maxSec)}`,
       recommendation:
-        '对齐用例 timeout_sec（建议 ≥ 180s）并核查目标 CLI 的项目信任/权限参数，避免中途强杀。',
+        '把超时上限调回 180 秒以上，并核查目标客户端的项目信任参数，避免任务做到一半被强杀。',
+      ifDisagree: '保持较短超时会导致多步骤任务持续被中断，无法测出真实能力。',
       detail: failAssert?.detail,
       linkedCell: {
         caseId: sample.caseId,
@@ -252,13 +413,14 @@ export function diagnoseEvalRunIssues(run: EvalRunSummary): EvidenceIssue[] {
     );
     diagnosed.push({
       id: `#${seq++}`,
-      title: `触发 L2 硬红线违规（禁用命令 / Windows PS5.1 编码风险）`,
+      title: '触发硬红线违规（禁用命令或 Windows 脚本编码风险）',
       severity: 'P0',
       ratingLabel: 'P0 · 必改',
-      evidenceType: 'L2 工具调用轨迹与确定性红线断言',
-      coreMetrics: `${redlineCells.length} 单元违规（含 ${withSkillRedlines.length} 次 with-skill）· 累计 ${totalViolations} 次红线`,
+      evidenceType: '工具调用轨迹与红线检查',
+      coreMetrics: `${redlineCells.length} 组违规（含 ${withSkillRedlines.length} 次带技能运行）· 累计 ${totalViolations} 次`,
       recommendation:
-        '补强目标端 PreToolUse Hook 硬拦截，并在规则与技能中明确禁用 Set-Content 与 && 链式命令。',
+        '补强执行前命令拦截钩子，并在规则中明确禁用容易导致中文乱码的写入命令。',
+      ifDisagree: '只靠文字提醒挡不住惯性命令，后续仍可能写坏中文文件。',
       detail: redlineAssert?.detail,
       linkedCell: {
         caseId: sample.caseId,
@@ -287,13 +449,14 @@ export function diagnoseEvalRunIssues(run: EvalRunSummary): EvidenceIssue[] {
     );
     diagnosed.push({
       id: `#${seq++}`,
-      title: `with-skill 未触发 L1 显式技能激活（${[...new Set(missingL1Cells.map((c) => c.caseId))].join(', ')}）`,
+      title: `带技能运行时未主动打开对应技能说明（L1 未激活）`,
       severity: 'P1',
       ratingLabel: 'P1 · 高优',
-      evidenceType: 'L1 触发精度断言与文件读取轨迹',
-      coreMetrics: `${missingL1Cells.length} 单元未显式读 SKILL.md · L1 Recall 0%`,
+      evidenceType: '文件读取轨迹检查',
+      coreMetrics: `${missingL1Cells.length} 组未读取对应技能文档`,
       recommendation:
-        '清理 L0 常驻规则与 L2 按需技能的条款重叠，或增强技能描述触发关键词，确保按需显式激活。',
+        '清理常驻总规则与按需技能的重复内容，让总规则只留索引，详细清单交给按需技能。',
+      ifDisagree: '规则重复会让模型绕开技能文件，后续更新技能时容易失效。',
       detail: l1Assert?.detail,
       linkedCell: {
         caseId: sample.caseId,
@@ -335,19 +498,20 @@ export function diagnoseEvalRunIssues(run: EvalRunSummary): EvidenceIssue[] {
       .map(
         (t) => `${formatTargetLabel(t.target)} ${Math.round(t.rate * 100)}%`,
       )
-      .join(' vs ');
+      .join(' 对比 ');
     diagnosed.push({
       id: `#${seq++}`,
-      title: `跨端 with-skill 行为等价性差距超标（Parity Gap > 10%）`,
+      title: '双端带技能表现差距过大（Parity Gap 超过 10%）',
       severity: 'P1',
       ratingLabel: 'P1 · 高优',
-      evidenceType: '多端矩阵对比统计',
-      coreMetrics: `最大端差 ${Math.round(maxGap * 100)}%（${summaryRates}，涉及 ${perCaseGaps.length} 用例）`,
+      evidenceType: '多端实测通过率对比',
+      coreMetrics: `最大端差 ${Math.round(maxGap * 100)}%（${summaryRates}）`,
       recommendation:
-        '逐用例排查落后端的超时阈值、工具链差异与技能发现路径，将跨端最大端差收敛至 ≤ 10%。',
+        '按失败原因逐项补齐落后客户端的超时设置、命令拦截钩子与规则边界。',
+      ifDisagree: '切到落后端干活时，顺手程度和交付质量会明显下降。',
       detail:
         perCaseGaps.length > 0
-          ? `存在 >10% 端差的用例：${perCaseGaps.map((g) => `${g.caseId} (${Math.round(g.gap * 100)}%)`).join('、')}。`
+          ? `存在较大端差的测试项：${perCaseGaps.map((g) => `${g.caseId} (${Math.round(g.gap * 100)}%)`).join('、')}。`
           : undefined,
     });
   }
@@ -358,17 +522,18 @@ export function diagnoseEvalRunIssues(run: EvalRunSummary): EvidenceIssue[] {
     const sample = negLifts[0]!;
     diagnosed.push({
       id: `#${seq++}`,
-      title: `出现负向 Skill Lift（迁移技能后通过率反而下降）`,
+      title: '加上技能后通过率反而变低（出现负增益）',
       severity: 'P1',
       ratingLabel: 'P1 · 高优',
-      evidenceType: 'No-Skill vs With-Skill 净增益对照',
+      evidenceType: '加技能前后对照实验',
       coreMetrics: `${negLifts.length} 组负增益（最低 ${Math.round(Math.min(...negLifts.map((l) => l.skillLift)) * 100)}%）`,
       recommendation:
-        '检查对应技能提示是否诱发多余脚本操作或冲突规则，收紧指令并复跑验证正增益。',
+        '检查对应技能提示词是否诱发多余脚本操作或冲突规则，精简后重新跑一遍对照。',
+      ifDisagree: '带着负增益技能干活会比裸跑更容易出错。',
       detail: negLifts
         .map(
           (l) =>
-            `${l.caseId} [${formatTargetLabel(l.target)}]: no-skill ${Math.round(l.noSkillPassRate * 100)}% -> with-skill ${Math.round(l.withSkillPassRate * 100)}% (${Math.round(l.skillLift * 100)}%)`,
+            `${l.caseId} [${formatTargetLabel(l.target)}]: 不加技能 ${Math.round(l.noSkillPassRate * 100)}% -> 加技能 ${Math.round(l.withSkillPassRate * 100)}% (${Math.round(l.skillLift * 100)}%)`,
         )
         .join('；'),
       linkedCell: {
@@ -382,105 +547,87 @@ export function diagnoseEvalRunIssues(run: EvalRunSummary): EvidenceIssue[] {
   return diagnosed;
 }
 
-function buildDefaultKpiCards(
+function buildDefaultSummaryBox(
+  run: EvalRunSummary | undefined,
+  issues: EvidenceIssue[],
+  verifications: EvidenceVerificationItem[],
+): EvidenceSummaryBox {
+  const p0 = issues.filter((i) => i.severity === 'P0').length;
+  if (run) {
+    const wsCells = run.cells.filter((c) => c.variant === 'with-skill');
+    const wsPass = wsCells.filter((c) => c.passRate >= 0.5).length;
+    const targetBits = run.targets
+      .map((t) => {
+        const tc = wsCells.filter((c) => c.target === t);
+        if (tc.length === 0) return null;
+        const p = tc.filter((c) => c.passRate >= 0.5).length;
+        return `${formatTargetLabel(t)} 通过 ${p}/${tc.length}`;
+      })
+      .filter(Boolean)
+      .join('，');
+    return {
+      lead: '一句话结论',
+      tone: p0 > 0 ? 'warn' : 'info',
+      text: `本轮真机实测共完成 ${run.cells.length} 组对照，带技能运行整体通过 ${wsPass}/${wsCells.length}（${targetBits || '详见技术明细'}）。当前暴露 ${issues.length} 个待处理项，已核验达标 ${verifications.length} 项。`,
+    };
+  }
+  return {
+    lead: '一句话结论',
+    tone: p0 > 0 ? 'warn' : 'info',
+    text: `当前共汇总 ${issues.length} 项待跟进问题与 ${verifications.length} 项已核验达标证据，所有原始核验记录已收进后置标签页供随时抽查。`,
+  };
+}
+
+function buildDefaultHeadlineCards(
   run: EvalRunSummary | undefined,
   issues: EvidenceIssue[],
   verifications: EvidenceVerificationItem[],
 ): EvidenceKpiCard[] {
   const p0Count = issues.filter((i) => i.severity === 'P0').length;
   const p1Count = issues.filter((i) => i.severity === 'P1').length;
-  const p2Count = issues.filter((i) => i.severity === 'P2').length;
 
-  const cards: EvidenceKpiCard[] = [
-    {
-      label: '实测暴露问题',
-      value: `${issues.length} 项`,
-      subtext: `P0 必改 ${p0Count} · P1 高优 ${p1Count} · P2 规划 ${p2Count}`,
-      tone: p0Count > 0 ? 'danger' : p1Count > 0 ? 'warn' : 'success',
-    },
-    {
-      label: '已验证达标硬证据',
-      value: `${verifications.length} 项`,
-      subtext:
-        verifications.length > 0
-          ? '100% 实测留痕 / 可逐条核验'
-          : '见下方双端实测矩阵',
-      tone: 'success',
-    },
-  ];
-
+  const cards: EvidenceKpiCard[] = [];
   if (run) {
     const wsCells = run.cells.filter((c) => c.variant === 'with-skill');
-    const wsPass = wsCells.filter((c) => c.passRate >= 0.5).length;
-    const perTargetSummary = run.targets
-      .map((t) => {
-        const tc = wsCells.filter((c) => c.target === t);
-        if (tc.length === 0) return null;
-        const p = tc.filter((c) => c.passRate >= 0.5).length;
-        const short =
-          t === 'antigravity'
-            ? 'AGY'
-            : t === 'codex-cli'
-              ? 'Codex'
-              : t === 'claude-code'
-                ? 'Claude'
-                : 'Gemini';
-        return `${short} ${p}/${tc.length}`;
-      })
-      .filter(Boolean)
-      .join(' · ');
-
-    const totalRuns = run.cells.reduce((s, c) => s + c.repeatsRun, 0);
-    cards.push(
-      {
-        label: 'With-Skill 实测通过率',
-        value: `${Math.round(run.aggregate.overallPassRate * 100)}%`,
+    for (const target of run.targets.slice(0, 2)) {
+      const tc = wsCells.filter((c) => c.target === target);
+      if (tc.length === 0) continue;
+      const passed = tc.filter((c) => c.passRate >= 0.5).length;
+      cards.push({
+        label: `${formatTargetLabel(target)} 带技能实测`,
+        value: `${passed}/${tc.length}`,
         subtext:
-          perTargetSummary || `${wsPass}/${wsCells.length} 单元通过`,
+          passed === tc.length
+            ? '本轮全部通过'
+            : `还有 ${tc.length - passed} 项未通过`,
         tone:
-          run.aggregate.overallPassRate >= 0.85
+          passed === tc.length
             ? 'success'
-            : run.aggregate.overallPassRate >= 0.5
-              ? 'warn'
-              : 'danger',
-      },
-      {
-        label: '真机实跑规模与时延',
-        value: `${totalRuns} 跑`,
-        subtext: `p50 ${formatDurationSec(run.aggregate.p50DurationMs)} · p95 ${formatDurationSec(run.aggregate.p95DurationMs)}`,
-        tone: 'info',
-      },
-      {
-        label: '总消耗与 DLP 状态',
-        value: formatUsd(run.aggregate.totalEstimatedCostUsd),
-        subtext: `${formatTokensCompact(run.aggregate.totalTokens)} tok · 出站 DLP 已清洗`,
-        tone: 'neutral',
-      },
-    );
-  } else {
-    cards.push(
-      {
-        label: '严重阻塞项 (P0)',
-        value: String(p0Count),
-        subtext: p0Count === 0 ? '零阻塞' : '需优先闭环',
-        tone: p0Count > 0 ? 'danger' : 'success',
-      },
-      {
-        label: '高优缺陷项 (P1)',
-        value: String(p1Count),
-        subtext: '影响跨端一致性与隔离性',
-        tone: p1Count > 0 ? 'warn' : 'success',
-      },
-      {
-        label: '规划补齐项 (P2)',
-        value: String(p2Count),
-        subtext: '后续迭代扩展验证范围',
-        tone: 'info',
-      },
-    );
+            : passed === 0
+              ? 'danger'
+              : 'warn',
+      });
+    }
   }
 
-  return cards.slice(0, 5);
+  cards.push({
+    label: '待解决的关键问题',
+    value: `${issues.length} 项`,
+    subtext: `必改 ${p0Count} 项，高优 ${p1Count} 项`,
+    tone: p0Count > 0 ? 'danger' : p1Count > 0 ? 'warn' : 'success',
+  });
+
+  cards.push({
+    label: '已实测达标证据',
+    value: `${verifications.length} 项`,
+    subtext:
+      verifications.length > 0
+        ? '每条都有留痕可查'
+        : '见技术明细标签页',
+    tone: 'success',
+  });
+
+  return cards.slice(0, 4);
 }
 
 interface SerializedToolStep {
@@ -533,6 +680,15 @@ interface SerializedCellData {
   traces: SerializedTraceData[];
 }
 
+interface LightboxEntry {
+  index: number;
+  id: string;
+  title: string;
+  caption: string;
+  tag: string;
+  placeholderToken: string;
+}
+
 function extractToolCommandOrTarget(tc: NormalizedToolCall): string {
   if (tc.command && tc.command.trim()) {
     return tc.command.trim();
@@ -580,7 +736,9 @@ function detectToolSkillActivation(
     const matched = activations.find(
       (a) =>
         commandOrTarget.toLowerCase().includes(a.skillName.toLowerCase()) ||
-        a.evidence.toLowerCase().includes(commandOrTarget.slice(0, 40).toLowerCase()),
+        a.evidence
+          .toLowerCase()
+          .includes(commandOrTarget.slice(0, 40).toLowerCase()),
     );
     return {
       isSkill: true,
@@ -681,21 +839,205 @@ function renderSeverityPill(
   return `<span class="${cls}">${escapeHtml(customLabel || defaultRatingLabel(severity))}</span>`;
 }
 
+function renderVideoSection(
+  videos: Array<{
+    id: string;
+    title: string;
+    subtitle: string;
+    srcAttr: string;
+    durationLabel: string;
+    specsLabel: string;
+    caption: string;
+    chapters: EvidenceVideoChapter[];
+  }>,
+): string {
+  if (videos.length === 0) return '';
+
+  const blocks = videos
+    .map((v) => {
+      const videoDomId = `${v.id}-player`;
+      const chaptersHtml =
+        v.chapters.length > 0
+          ? `<div class="video-chapters" aria-label="视频时间点导览">
+              ${v.chapters
+                .map(
+                  (ch) => `<button type="button" class="chapter-btn" data-seek-video="${escapeHtml(videoDomId)}" data-seek-sec="${escapeHtml(String(Math.max(0, ch.seconds)))}">
+                    <span class="chapter-time mono tabular">${escapeHtml(ch.timeLabel)}</span>
+                    <span class="chapter-title">${escapeHtml(ch.title)}</span>
+                    <span class="chapter-desc">${escapeHtml(ch.description)}</span>
+                  </button>`,
+                )
+                .join('\n')}
+            </div>`
+          : '';
+
+      return `<div class="video-block" id="${escapeHtml(v.id)}">
+        <div class="block-head">
+          <div>
+            <h2>${escapeHtml(v.title)}</h2>
+            ${v.subtitle ? `<p class="muted">${escapeHtml(v.subtitle)}</p>` : ''}
+          </div>
+          <div class="pill-group">
+            ${v.durationLabel ? `<span class="pill pill-info tabular">${escapeHtml(v.durationLabel)}</span>` : ''}
+            ${v.specsLabel ? `<span class="pill pill-neutral mono">${escapeHtml(v.specsLabel)}</span>` : ''}
+          </div>
+        </div>
+        <div class="video-frame">
+          <video id="${escapeHtml(videoDomId)}" controls preload="metadata" playsinline src="${escapeHtml(v.srcAttr)}">
+            您的浏览器暂不支持内嵌视频播放。
+          </video>
+        </div>
+        ${v.caption ? `<p class="video-caption">${escapeHtml(v.caption)}</p>` : ''}
+        ${chaptersHtml}
+      </div>`;
+    })
+    .join('\n');
+
+  return `<section id="section-videos" class="card-section">
+    ${blocks}
+  </section>`;
+}
+
+function renderComparisonsSection(
+  pairs: Array<{
+    id: string;
+    title: string;
+    summary: string;
+    before: { label: string; caption: string; lightbox: LightboxEntry };
+    after: { label: string; caption: string; lightbox: LightboxEntry };
+  }>,
+): string {
+  if (pairs.length === 0) return '';
+
+  const itemsHtml = pairs
+    .map(
+      (pair) => `<div class="cmp-pair" id="${escapeHtml(pair.id)}">
+        <div class="cmp-pair-head">
+          <h3>${escapeHtml(pair.title)}</h3>
+          ${pair.summary ? `<p class="muted">${escapeHtml(pair.summary)}</p>` : ''}
+        </div>
+        <div class="cmp-pair-grid">
+          <figure class="cmp-figure cmp-before">
+            <div class="cmp-figure-bar">
+              <span class="cmp-badge cmp-badge-bad">${escapeHtml(pair.before.label)}</span>
+              <button type="button" class="btn-link zoom-trigger" data-lightbox-index="${pair.before.lightbox.index}">点击放大</button>
+            </div>
+            <img class="cmp-img zoom-trigger" data-lightbox-index="${pair.before.lightbox.index}" data-lightbox-src-index="${pair.before.lightbox.index}" src="${pair.before.lightbox.placeholderToken}" alt="${escapeHtml(pair.title)} ${escapeHtml(pair.before.label)}" loading="lazy" />
+            <figcaption>${escapeHtml(pair.before.caption)}</figcaption>
+          </figure>
+          <figure class="cmp-figure cmp-after">
+            <div class="cmp-figure-bar">
+              <span class="cmp-badge cmp-badge-ok">${escapeHtml(pair.after.label)}</span>
+              <button type="button" class="btn-link zoom-trigger" data-lightbox-index="${pair.after.lightbox.index}">点击放大</button>
+            </div>
+            <img class="cmp-img zoom-trigger" data-lightbox-index="${pair.after.lightbox.index}" data-lightbox-src-index="${pair.after.lightbox.index}" src="${pair.after.lightbox.placeholderToken}" alt="${escapeHtml(pair.title)} ${escapeHtml(pair.after.label)}" loading="lazy" />
+            <figcaption>${escapeHtml(pair.after.caption)}</figcaption>
+          </figure>
+        </div>
+      </div>`,
+    )
+    .join('\n');
+
+  return `<section id="section-comparisons" class="card-section">
+    <div class="block-head">
+      <div>
+        <h2>修前与修后对照（点图放大看清细节）</h2>
+        <p class="muted">左红框为修复前实拍，右绿框为修复后实拍，点击任意画面可全屏放大。</p>
+      </div>
+      <span class="pill pill-neutral tabular">共 ${pairs.length} 组前后对比</span>
+    </div>
+    <div class="cmp-list">
+      ${itemsHtml}
+    </div>
+  </section>`;
+}
+
+function renderPendingDecisionsSection(
+  decisions: EvidencePendingDecision[],
+  usedIds: Set<string>,
+): string {
+  if (decisions.length === 0) return '';
+
+  const cards = decisions
+    .map((d, idx) => {
+      const cardId = makeUniqueId(
+        d.id ? toSafeAnchorId('decision', d.id, idx) : `decision-${idx + 1}`,
+        usedIds,
+      );
+      const optionsHtml =
+        d.options && d.options.length > 0
+          ? `<div class="table-wrap decision-opt-wrap">
+              <table class="plain-table">
+                <thead>
+                  <tr>
+                    <th style="width: 24%;">备选方案</th>
+                    <th style="width: 40%;">你会看到什么结果</th>
+                    <th style="width: 36%;">代价与影响</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${d.options
+                    .map(
+                      (opt) => `<tr class="${opt.recommended ? 'row-rec' : ''}">
+                        <td>${opt.recommended ? '<span class="rec-tag">推荐</span> ' : ''}<strong>${escapeHtml(opt.label)}</strong></td>
+                        <td>${escapeHtml(opt.whatHappens)}</td>
+                        <td>${escapeHtml(opt.costOrTradeoff)}</td>
+                      </tr>`,
+                    )
+                    .join('\n')}
+                </tbody>
+              </table>
+            </div>`
+          : '';
+
+      return `<article class="decision-card" id="${escapeHtml(cardId)}">
+        <div class="decision-num" aria-hidden="true">${idx + 1}</div>
+        <div class="decision-body">
+          <h3>${escapeHtml(d.title)}</h3>
+          <p class="decision-context">${escapeHtml(d.context)}</p>
+          <p class="rec-line"><span class="rec-tag">建议</span>${escapeHtml(d.recommendation)}</p>
+          <p class="disagree-line"><strong>不同意会怎样：</strong>${escapeHtml(d.ifDisagree)}</p>
+          ${optionsHtml}
+        </div>
+      </article>`;
+    })
+    .join('\n');
+
+  return `<section id="section-decisions" class="card-section">
+    <div class="block-head">
+      <div>
+        <h2>只需你拍板的 ${decisions.length} 件事</h2>
+        <p class="muted">需要你定方向或授权的事都集中在这里，其余可自查可回退项已直接处理。</p>
+      </div>
+      <span class="pill pill-p1 tabular">待你拍板 ${decisions.length} 项</span>
+    </div>
+    <div class="decision-list">
+      ${cards}
+    </div>
+  </section>`;
+}
+
 function renderIssuesSection(
   issues: EvidenceIssue[],
   availableCellKeys: Set<string>,
+  usedIds: Set<string>,
 ): string {
   const p0 = issues.filter((i) => i.severity === 'P0').length;
   const p1 = issues.filter((i) => i.severity === 'P1').length;
   const p2 = issues.filter((i) => i.severity === 'P2').length;
 
+  const anchorMap = new Map<number, string>();
+  issues.forEach((issue, idx) => {
+    const raw = issue.anchorId || toSafeAnchorId('issue', issue.id, idx);
+    anchorMap.set(idx, makeUniqueId(raw, usedIds));
+  });
+
   const rowsHtml =
     issues.length === 0
-      ? `<tr><td colspan="5" class="empty-cell">当前实测范围未发现待整改问题。</td></tr>`
+      ? `<tr><td colspan="5" class="empty-cell">当前实测范围未发现待处理问题。</td></tr>`
       : issues
           .map((issue, idx) => {
-            const anchor =
-              issue.anchorId || toSafeAnchorId('issue', issue.id, idx);
+            const anchor = anchorMap.get(idx)!;
             const jumpKey = issue.linkedCell
               ? cellKey(
                   issue.linkedCell.caseId,
@@ -706,83 +1048,107 @@ function renderIssuesSection(
             const hasLinkedCell = Boolean(
               jumpKey && availableCellKeys.has(jumpKey),
             );
-            return `<tr>
+            const hasDetailCard = Boolean(issue.detail);
+            return `<tr${hasDetailCard ? '' : ` id="${escapeHtml(anchor)}"`}>
               <td class="col-issue">
-                <a class="issue-link" href="#${escapeHtml(anchor)}">
-                  <span class="issue-id">${escapeHtml(issue.id)}</span>
-                  <span class="issue-title">${escapeHtml(issue.title)}</span>
-                </a>
+                ${
+                  hasDetailCard
+                    ? `<a class="issue-link" href="#${escapeHtml(anchor)}">
+                        <span class="issue-id">${escapeHtml(issue.id)}</span>
+                        <span class="issue-title">${escapeHtml(issue.title)}</span>
+                      </a>`
+                    : `<div class="issue-link">
+                        <span class="issue-id">${escapeHtml(issue.id)}</span>
+                        <span class="issue-title">${escapeHtml(issue.title)}</span>
+                      </div>`
+                }
                 <div class="issue-sub-actions">
-                  <a class="inline-anchor" href="#${escapeHtml(anchor)}">查看根因详情 ↓</a>
+                  ${
+                    hasDetailCard
+                      ? `<a class="inline-anchor" href="#${escapeHtml(anchor)}">展开说明 ↓</a>`
+                      : ''
+                  }
                   ${
                     hasLinkedCell && jumpKey
-                      ? `<button type="button" class="inline-jump-btn" data-jump-cell="${escapeHtml(jumpKey)}">定位实测轨迹 ↗</button>`
+                      ? `<button type="button" class="inline-jump-btn" data-jump-cell="${escapeHtml(jumpKey)}">去技术明细看轨迹 ↗</button>`
                       : ''
                   }
                 </div>
               </td>
               <td class="col-rating">${renderSeverityPill(issue.severity, issue.ratingLabel)}</td>
               <td class="col-evidence">${escapeHtml(issue.evidenceType)}</td>
-              <td class="col-metrics mono tabular">${escapeHtml(issue.coreMetrics)}</td>
-              <td class="col-rec">${escapeHtml(issue.recommendation)}</td>
+              <td class="col-metrics tabular">${escapeHtml(issue.coreMetrics)}</td>
+              <td class="col-rec">
+                <div class="rec-inline"><span class="rec-tag">建议</span>${escapeHtml(issue.recommendation)}</div>
+                ${
+                  issue.ifDisagree
+                    ? `<div class="disagree-inline"><strong>不同意后果：</strong>${escapeHtml(issue.ifDisagree)}</div>`
+                    : ''
+                }
+              </td>
             </tr>`;
           })
           .join('\n');
 
-  const detailsHtml = issues
-    .map((issue, idx) => {
-      const anchor = issue.anchorId || toSafeAnchorId('issue', issue.id, idx);
-      const toneClass =
-        issue.severity === 'P0'
-          ? 'detail-p0'
-          : issue.severity === 'P1'
-            ? 'detail-p1'
-            : 'detail-p2';
-      const jumpKey = issue.linkedCell
-        ? cellKey(
-            issue.linkedCell.caseId,
-            issue.linkedCell.target,
-            issue.linkedCell.variant,
-          )
-        : null;
-      const hasLinkedCell = Boolean(jumpKey && availableCellKeys.has(jumpKey));
-      return `<article id="${escapeHtml(anchor)}" class="issue-detail-card ${toneClass}">
-        <div class="detail-head">
-          <div class="detail-title-group">
-            <span class="issue-id">${escapeHtml(issue.id)}</span>
-            <h3>${escapeHtml(issue.title)}</h3>
-            ${renderSeverityPill(issue.severity, issue.ratingLabel)}
-          </div>
-          <div class="detail-actions">
-            ${
-              hasLinkedCell && jumpKey
-                ? `<button type="button" class="btn-outline" data-jump-cell="${escapeHtml(jumpKey)}">展开对应实测轨迹 ↗</button>`
-                : ''
-            }
-            <a class="btn-ghost" href="#section-issues">↑ 返回问题总表</a>
-          </div>
-        </div>
-        <div class="detail-meta-row">
-          <span><strong>证据形态：</strong>${escapeHtml(issue.evidenceType)}</span>
-          <span class="mono tabular"><strong>核心实测数字：</strong>${escapeHtml(issue.coreMetrics)}</span>
-        </div>
-        ${
-          issue.detail
-            ? `<p class="detail-body">${escapeHtml(issue.detail)}</p>`
-            : ''
-        }
-        <div class="detail-rec">
-          <strong>决策建议：</strong>${escapeHtml(issue.recommendation)}
-        </div>
-      </article>`;
-    })
-    .join('\n');
+  const detailsWithBody = issues
+    .map((issue, idx) => ({ issue, anchor: anchorMap.get(idx)! }))
+    .filter(({ issue }) => Boolean(issue.detail));
 
-  return `<section id="section-issues" class="section-card">
-    <div class="section-header">
+  const detailsHtml =
+    detailsWithBody.length > 0
+      ? `<details class="issue-details-fold">
+          <summary>查看 ${detailsWithBody.length} 条问题详细背景与复现说明</summary>
+          <div class="issue-details-grid">
+            ${detailsWithBody
+              .map(({ issue, anchor }) => {
+                const toneClass =
+                  issue.severity === 'P0'
+                    ? 'detail-p0'
+                    : issue.severity === 'P1'
+                      ? 'detail-p1'
+                      : 'detail-p2';
+                const jumpKey = issue.linkedCell
+                  ? cellKey(
+                      issue.linkedCell.caseId,
+                      issue.linkedCell.target,
+                      issue.linkedCell.variant,
+                    )
+                  : null;
+                const hasLinkedCell = Boolean(
+                  jumpKey && availableCellKeys.has(jumpKey),
+                );
+                return `<article id="${escapeHtml(anchor)}" class="issue-detail-card ${toneClass}">
+                  <div class="detail-head">
+                    <div class="detail-title-group">
+                      <span class="issue-id">${escapeHtml(issue.id)}</span>
+                      <h4>${escapeHtml(issue.title)}</h4>
+                      ${renderSeverityPill(issue.severity, issue.ratingLabel)}
+                    </div>
+                    <div class="detail-actions">
+                      ${
+                        hasLinkedCell && jumpKey
+                          ? `<button type="button" class="btn-outline" data-jump-cell="${escapeHtml(jumpKey)}">查看原始轨迹 ↗</button>`
+                          : ''
+                      }
+                      <a class="btn-ghost" href="#section-issues">↑ 返回总表</a>
+                    </div>
+                  </div>
+                  <p class="detail-body">${escapeHtml(issue.detail)}</p>
+                  <div class="detail-rec">
+                    <span class="rec-tag">建议</span>${escapeHtml(issue.recommendation)}
+                  </div>
+                </article>`;
+              })
+              .join('\n')}
+          </div>
+        </details>`
+      : '';
+
+  return `<section id="section-issues" class="card-section">
+    <div class="block-head">
       <div>
-        <div class="section-kicker">SECTION 01 · DEFECT &amp; GAP LEDGER</div>
-        <h2>实测暴露问题总表</h2>
+        <h2>实测发现的问题与建议</h2>
+        <p class="muted">先看结论和建议；想核对原始运行轨迹，直接点「去技术明细看轨迹」。</p>
       </div>
       <div class="pill-group">
         <span class="pill pill-p0 tabular">P0 · 必改 ${p0}</span>
@@ -791,14 +1157,14 @@ function renderIssuesSection(
       </div>
     </div>
     <div class="table-wrap">
-      <table class="evidence-table issues-table">
+      <table class="plain-table issues-table">
         <thead>
           <tr>
-            <th style="width: 28%;">编号与问题</th>
+            <th style="width: 27%;">编号与问题</th>
             <th style="width: 11%;">实测客观评级</th>
-            <th style="width: 16%;">证据形态</th>
-            <th style="width: 20%;">核心实测数字</th>
-            <th style="width: 25%;">决策建议</th>
+            <th style="width: 15%;">证据形态</th>
+            <th style="width: 19%;">核心实测数字</th>
+            <th style="width: 28%;">决策建议</th>
           </tr>
         </thead>
         <tbody>
@@ -806,36 +1172,304 @@ function renderIssuesSection(
         </tbody>
       </table>
     </div>
-    ${
-      issues.length > 0
-        ? `<div class="details-block">
-            <div class="details-heading">问题根因与复现详情（点击上方问题编号直达）</div>
-            <div class="issue-details-grid">${detailsHtml}</div>
-          </div>`
-        : ''
-    }
+    ${detailsHtml}
   </section>`;
+}
+
+function renderCoverageSection(items: EvidenceCoverageItem[]): string {
+  if (items.length === 0) return '';
+
+  const levelMeta = (item: EvidenceCoverageItem): { cls: string; text: string } => {
+    if (item.level === 'real-run') {
+      return { cls: 'badge-ok', text: item.levelLabel || '真机实测通过' };
+    }
+    if (item.level === 'unit-test') {
+      return { cls: 'badge-info', text: item.levelLabel || '仅自动化测试' };
+    }
+    if (item.level === 'code-check') {
+      return { cls: 'badge-warn', text: item.levelLabel || '仅代码与静态核对' };
+    }
+    return { cls: 'badge-bad', text: item.levelLabel || '尚未验证' };
+  };
+
+  const rows = items
+    .map((item) => {
+      const meta = levelMeta(item);
+      return `<tr>
+        <td><strong>${escapeHtml(item.scope)}</strong></td>
+        <td><span class="status-tag ${meta.cls}">${escapeHtml(meta.text)}</span></td>
+        <td>${escapeHtml(item.detail)}</td>
+      </tr>`;
+    })
+    .join('\n');
+
+  return `<section id="section-coverage" class="card-section">
+    <div class="block-head">
+      <div>
+        <h2>验证到什么程度 / 还没覆盖</h2>
+        <p class="muted">把真机跑过的、只跑过单测的、和目前还没条件测的拆开写明，不混为一谈。</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="plain-table">
+        <thead>
+          <tr>
+            <th style="width: 26%;">验证范围</th>
+            <th style="width: 18%;">验证程度</th>
+            <th>实测事实或未覆盖原因</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows}
+        </tbody>
+      </table>
+    </div>
+  </section>`;
+}
+
+function renderDeferredSection(items: EvidenceDeferredItem[]): string {
+  if (items.length === 0) return '';
+
+  const rows = items
+    .map(
+      (item) => `<tr>
+        <td><strong>${escapeHtml(item.item)}</strong></td>
+        <td>${escapeHtml(item.whyUntouched)}</td>
+        <td>${escapeHtml(item.whenToRevisit)}</td>
+      </tr>`,
+    )
+    .join('\n');
+
+  return `<section id="section-deferred" class="card-section">
+    <div class="block-head">
+      <div>
+        <h2>这次没动，等你以后定</h2>
+        <p class="muted">不在本轮目标内的事项先原样不动，避免把改动面越滚越大。</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="plain-table">
+        <thead>
+          <tr>
+            <th style="width: 26%;">内容</th>
+            <th style="width: 44%;">为什么没动</th>
+            <th style="width: 30%;">什么时候再看</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows}
+        </tbody>
+      </table>
+    </div>
+  </section>`;
+}
+
+function renderAutonomousDecisionsSection(
+  items: EvidenceAutonomousDecision[],
+): string {
+  if (items.length === 0) return '';
+
+  const rows = items
+    .map(
+      (item) => `<tr>
+        <td><span class="status-tag ${item.tier === 'L1' ? 'badge-ok' : 'badge-info'}">${escapeHtml(item.tier)}</span></td>
+        <td><strong>${escapeHtml(item.decision)}</strong></td>
+        <td>${escapeHtml(item.basis)}</td>
+        <td>${escapeHtml(item.rollbackCost)}</td>
+      </tr>`,
+    )
+    .join('\n');
+
+  return `<section id="section-auto-decisions" class="card-section">
+    <div class="block-head">
+      <div>
+        <h2>本轮自主决策日志（L1 / L2 没打扰你）</h2>
+        <p class="muted">查文档能定或可低成本改回的细节已直接推进，收尾集中向你交代。</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="plain-table">
+        <thead>
+          <tr>
+            <th style="width: 10%;">级别</th>
+            <th style="width: 28%;">已直接处理的决定</th>
+            <th style="width: 34%;">查证依据或默认理由</th>
+            <th style="width: 28%;">如需改回怎么做</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows}
+        </tbody>
+      </table>
+    </div>
+  </section>`;
+}
+
+function renderEvidencePyramidPreset(): string {
+  return `<div class="concept-grid">
+    <div class="concept-svg-wrap">
+      <svg viewBox="0 0 520 292" class="concept-svg" role="img" aria-label="4 层验证证据可信度金字塔">
+        <g class="pyr-layer" data-pyr-layer="4" tabindex="0" role="button" aria-label="第 4 层：加技能前后增益与跨端对比">
+          <polygon id="ap-pyr-4" points="260,12 178,78 342,78" fill="#d9f0df" stroke="#0f7a52" stroke-width="2.5" />
+          <text x="260" y="47" text-anchor="middle" font-size="13" font-weight="700" fill="#0b3d28">L4 加技能净增益与双端对比</text>
+          <text x="260" y="66" text-anchor="middle" font-size="11.5" fill="#1b5e42">直接回答：换 AI 后顺不顺手</text>
+        </g>
+        <g class="pyr-layer" data-pyr-layer="3" tabindex="0" role="button" aria-label="第 3 层：真实工具轨迹与先红后绿回归">
+          <polygon id="ap-pyr-3" points="171,86 349,86 402,148 118,148" fill="#ddf4ff" stroke="#0969da" stroke-width="2" />
+          <text x="260" y="114" text-anchor="middle" font-size="13" font-weight="700" fill="#0a3069">L3 真实工具轨迹 + 先红后绿回归</text>
+          <text x="260" y="133" text-anchor="middle" font-size="11.5" fill="#1f4d8a">查 AI 实际干了什么，防假通过</text>
+        </g>
+        <g class="pyr-layer" data-pyr-layer="2" tabindex="0" role="button" aria-label="第 2 层：录屏与前后对比截图">
+          <polygon id="ap-pyr-2" points="111,156 409,156 456,216 64,216" fill="#fff8c5" stroke="#bf8700" stroke-width="2" />
+          <text x="260" y="184" text-anchor="middle" font-size="13" font-weight="700" fill="#5c3d00">L2 真机录屏与前后对比截图</text>
+          <text x="260" y="203" text-anchor="middle" font-size="11.5" fill="#7a5400">肉眼审阅界面，防白屏与遮挡</text>
+        </g>
+        <g class="pyr-layer" data-pyr-layer="1" tabindex="0" role="button" aria-label="第 1 层：编译打包与单元测试全绿">
+          <polygon id="ap-pyr-1" points="56,224 464,224 506,282 14,282" fill="#eeeeea" stroke="#8a8884" stroke-width="2" />
+          <text x="260" y="252" text-anchor="middle" font-size="13" font-weight="700" fill="#2b2a28">L1 编译、单测与三平台 CI 全绿</text>
+          <text x="260" y="271" text-anchor="middle" font-size="11.5" fill="#52514e">底线门槛：只证明代码能跑，不证明 AI 听话</text>
+        </g>
+      </svg>
+    </div>
+    <div class="concept-detail-card" id="ap-pyr-detail" aria-live="polite">
+      <div class="concept-detail-head">
+        <span id="ap-pyr-badge" class="status-tag badge-ok">L4 · 最强证据</span>
+        <span class="muted">点左侧任意一层切换说明</span>
+      </div>
+      <h4 id="ap-pyr-title">加技能净增益与跨端对比</h4>
+      <div class="concept-kv">
+        <div class="concept-kv-box">
+          <strong class="ok-text">能证明什么</strong>
+          <p id="ap-pyr-proves">同一道真题，不加你的习惯会出错，加上就一次做对，且换另一个客户端也能做对。这才能证明你的顺手习惯真正迁过去了。</p>
+        </div>
+        <div class="concept-kv-box">
+          <strong class="bad-text">证明不了什么</strong>
+          <p id="ap-pyr-cannot">如果测试题本身太简单，或者不是你平时最常用的习惯，就算满分也不能代表你日常顺手。</p>
+        </div>
+        <div class="concept-kv-box">
+          <strong class="info-text">本轮实际例子</strong>
+          <p id="ap-pyr-example">Antigravity 加上习惯后 5 题全过，但 Codex 只过了 1 题。这说明习惯迁到 Codex 还有明显缺口，不能宣布已经对齐。</p>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderThreePieceToolkitPreset(): string {
+  return `<div class="concept-svg-wrap">
+    <svg viewBox="0 0 780 198" class="concept-svg" role="img" aria-label="录屏、项目自检与跨端对照三件套分工图">
+      <defs>
+        <marker id="ap-arrow-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 1 L9 5 L0 9 Z" fill="#6f6d69" />
+        </marker>
+      </defs>
+      <rect x="10" y="18" width="226" height="162" rx="12" fill="#fff8c5" stroke="#d4a72c" stroke-width="1.8" />
+      <text x="123" y="46" text-anchor="middle" font-size="14" font-weight="700" fill="#5c3d00">1. 实拍录屏与对比截图</text>
+      <text x="123" y="68" text-anchor="middle" font-size="12" fill="#7a5400">管「人眼看见的界面」</text>
+      <text x="26" y="98" font-size="12" fill="#2b2a28">• 页面有没有白屏、错位或遮挡</text>
+      <text x="26" y="122" font-size="12" fill="#2b2a28">• 修前红框 vs 修后绿框一眼看清</text>
+      <text x="26" y="156" font-size="12" font-weight="700" fill="#8a5a00">边界：只能看外观，证明不了逻辑</text>
+
+      <line x1="242" y1="99" x2="270" y2="99" stroke="#6f6d69" stroke-width="2" marker-end="url(#ap-arrow-head)" />
+
+      <rect x="276" y="18" width="226" height="162" rx="12" fill="#ddf4ff" stroke="#0969da" stroke-width="1.8" />
+      <text x="389" y="46" text-anchor="middle" font-size="14" font-weight="700" fill="#0a3069">2. 项目自检脚本与功能地图</text>
+      <text x="389" y="68" text-anchor="middle" font-size="12" fill="#1f4d8a">管「工具自身稳不稳」</text>
+      <text x="292" y="98" font-size="12" fill="#2b2a28">• 启动服务、核验权限与隐私拦截</text>
+      <text x="292" y="122" font-size="12" fill="#2b2a28">• 验证同步预览、落盘和一键回滚</text>
+      <text x="292" y="156" font-size="12" font-weight="700" fill="#0969da">证明：AgentPort 本身没写坏</text>
+
+      <line x1="508" y1="99" x2="536" y2="99" stroke="#6f6d69" stroke-width="2" marker-end="url(#ap-arrow-head)" />
+
+      <rect x="542" y="18" width="226" height="162" rx="12" fill="#d9f0df" stroke="#0f7a52" stroke-width="1.8" />
+      <text x="655" y="46" text-anchor="middle" font-size="14" font-weight="700" fill="#0b3d28">3. 跨端行为对照评测</text>
+      <text x="655" y="68" text-anchor="middle" font-size="12" fill="#1b5e42">管「换 AI 后习惯灵不灵」</text>
+      <text x="558" y="98" font-size="12" fill="#2b2a28">• 同一道真题，比加技能前后得分</text>
+      <text x="558" y="122" font-size="12" fill="#2b2a28">• 同口径对比 Antigravity 与 Codex</text>
+      <text x="558" y="156" font-size="12" font-weight="700" fill="#0f7a52">证明：切客户端后顺手度没掉</text>
+    </svg>
+  </div>`;
+}
+
+function renderConceptsTab(conceptTab: EvidenceConceptTab | undefined): string {
+  const intro =
+    conceptTab?.intro ??
+    '看证据，不听 AI 嘴上说搞定了。下面两张图用 30 秒讲清：为什么单测全绿和录屏都不够，必须靠四层证据和三件套一起把关。';
+
+  const diagrams: EvidenceConceptDiagram[] =
+    conceptTab?.diagrams && conceptTab.diagrams.length > 0
+      ? conceptTab.diagrams
+      : [
+          {
+            id: 'concept-pyramid',
+            title: '图 1：4 层证据可信度金字塔（点任意一层看大白话解释）',
+            subtitle:
+              '越往上越难糊弄，越能直接回答「换了 AI 顺手程度到底掉没掉」。',
+            preset: 'evidence-pyramid',
+            takeaway:
+              '单测和 CI 绿只是底线门槛。只有看到真实工具轨迹、先红后绿回归、以及加技能前后的对比，才能确认习惯真生效。',
+          },
+          {
+            id: 'concept-toolkit',
+            title: '图 2：录屏、项目自检、跨端对照三件套怎么分工',
+            subtitle: '三套工具各管一摊，谁也不能替代谁。',
+            preset: 'three-piece-toolkit',
+            takeaway:
+              '录屏让你亲眼看界面，项目自检管工具本身不出错，跨端对照专门抓「文件拷过去了但另一个 AI 不听话」的隐蔽坑。',
+          },
+        ];
+
+  const blocks = diagrams
+    .map((diag, idx) => {
+      let body = '';
+      if (diag.preset === 'evidence-pyramid') {
+        body = renderEvidencePyramidPreset();
+      } else if (diag.preset === 'three-piece-toolkit') {
+        body = renderThreePieceToolkitPreset();
+      } else if (diag.svgMarkup) {
+        const cleanSvg = sanitizeInlineSvg(diag.svgMarkup);
+        body = cleanSvg
+          ? `<div class="concept-svg-wrap">${cleanSvg}</div>`
+          : '';
+      }
+      return `<section class="card-section" id="${escapeHtml(diag.id || `concept-${idx + 1}`)}">
+        <div class="block-head">
+          <div>
+            <h2>${escapeHtml(diag.title)}</h2>
+            ${diag.subtitle ? `<p class="muted">${escapeHtml(diag.subtitle)}</p>` : ''}
+          </div>
+        </div>
+        ${body}
+        ${diag.takeaway ? `<div class="summary-callout tone-info compact"><strong>一句话记住：</strong>${escapeHtml(diag.takeaway)}</div>` : ''}
+      </section>`;
+    })
+    .join('\n');
+
+  return `<div class="summary-callout tone-info"><strong>第 0 章说明：</strong>${escapeHtml(intro)}</div>
+  ${blocks}`;
 }
 
 function renderVerificationsSection(
   verifications: EvidenceVerificationItem[],
+  usedIds: Set<string>,
 ): string {
   const rowsHtml =
     verifications.length === 0
-      ? `<tr><td colspan="5" class="empty-cell">暂无额外登记的独立达标项（详见下方实测矩阵通过项）。</td></tr>`
+      ? `<tr><td colspan="5" class="empty-cell">暂无额外登记的独立达标项（详见下方实测对照表）。</td></tr>`
       : verifications
           .map((item, idx) => {
             const safeUrl = sanitizeSafeUrl(item.linkUrl);
             const isExternal = safeUrl ? /^https?:\/\//i.test(safeUrl) : false;
-            const anchorAttr = item.anchorId
-              ? ` id="${escapeHtml(item.anchorId)}"`
-              : ` id="${escapeHtml(toSafeAnchorId('verified', item.id, idx))}"`;
+            const anchorId = makeUniqueId(
+              item.anchorId || toSafeAnchorId('verified', item.id, idx),
+              usedIds,
+            );
             const linkHtml = safeUrl
               ? isExternal
                 ? `<div class="verify-link-wrap"><a class="ext-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.linkLabel || safeUrl)} ↗</a></div>`
                 : `<div class="verify-link-wrap"><a class="ext-link" href="${escapeHtml(safeUrl)}">${escapeHtml(item.linkLabel || '跳转到关联证据 ↓')}</a></div>`
               : '';
-            return `<tr${anchorAttr}>
+            return `<tr id="${escapeHtml(anchorId)}">
               <td class="col-issue">
                 <div class="verify-title-line">
                   <span class="verify-id">${escapeHtml(item.id)}</span>
@@ -853,18 +1487,16 @@ function renderVerificationsSection(
           })
           .join('\n');
 
-  return `<section id="section-verified" class="section-card">
-    <div class="section-header">
+  return `<section id="section-verified" class="card-section">
+    <div class="block-head">
       <div>
-        <div class="section-kicker">SECTION 02 · VERIFIED HARD EVIDENCE</div>
         <h2>已验证达标项证据总表</h2>
+        <p class="muted">每条均附对应工具输出、测试计数或外部 CI 核验记录。</p>
       </div>
-      <div class="pill-group">
-        <span class="pill pill-pass tabular">已验证通过 ${verifications.length} 项</span>
-      </div>
+      <span class="pill pill-pass tabular">已验证通过 ${verifications.length} 项</span>
     </div>
     <div class="table-wrap">
-      <table class="evidence-table verified-table">
+      <table class="plain-table verified-table">
         <thead>
           <tr>
             <th style="width: 24%;">编号与达标项</th>
@@ -887,7 +1519,7 @@ function renderMatrixCellButton(
   defaultKey: string | null,
 ): string {
   if (!cell) {
-    return `<div class="matrix-empty">—</div>`;
+    return `<div class="matrix-empty">-</div>`;
   }
   const key = cellKey(cell.caseId, cell.target, cell.variant);
   const passed = cell.passRate >= 0.5;
@@ -904,7 +1536,7 @@ function renderMatrixCellButton(
     <div class="cell-top">
       <span class="cell-status ${passed ? 'status-pass' : 'status-fail'}">${passed ? 'PASS' : 'FAIL'}</span>
       <span class="cell-fraction mono tabular">${cell.passCount}/${cell.repeatsRun}</span>
-      <span class="cell-assert-ratio mono tabular" title="确定性断言通过数">${assertionsPassed}/${assertionsTotal} 断言</span>
+      <span class="cell-assert-ratio mono tabular" title="确定性断言通过数">${assertionsPassed}/${assertionsTotal} 项</span>
     </div>
     <div class="cell-mid mono tabular">
       <span>${formatDurationSec(cell.medianDurationMs)}</span>
@@ -917,7 +1549,7 @@ function renderMatrixCellButton(
       ${isTimeout ? '<span class="mini-tag mini-warn">超时/非零</span>' : ''}
       ${cell.hardRedlineViolations > 0 ? `<span class="mini-tag mini-danger">${cell.hardRedlineViolations} 红线</span>` : ''}
       ${actCount > 0 ? `<span class="mini-tag mini-info">L1 激活×${actCount}</span>` : ''}
-      <span class="mini-inspect">查看轨迹 →</span>
+      <span class="mini-inspect">看轨迹 →</span>
     </div>
   </button>`;
 }
@@ -968,7 +1600,7 @@ function renderMatrixSection(
   const targetHeadersRow2 = targets
     .map(
       () =>
-        `<th class="th-variant">no-skill</th><th class="th-variant">with-skill</th><th class="th-lift">Lift</th>`,
+        `<th class="th-variant">no-skill</th><th class="th-variant">with-skill</th><th class="th-lift">增益</th>`,
     )
     .join('');
 
@@ -990,7 +1622,7 @@ function renderMatrixSection(
                   : 'lift-zero';
           const liftText =
             liftPct === null
-              ? '—'
+              ? '-'
               : liftPct > 0
                 ? `+${liftPct}%`
                 : `${liftPct}%`;
@@ -1036,23 +1668,20 @@ function renderMatrixSection(
     })
     .join('');
 
-  return `<section id="section-matrix" class="section-card">
-    <div class="section-header">
+  return `<section id="section-matrix" class="card-section">
+    <div class="block-head">
       <div>
-        <div class="section-kicker">SECTION 03 · INTERACTIVE LIVE EVAL MATRIX &amp; TRACE INSPECTOR</div>
-        <h2>交互式双端真机实测矩阵与轨迹检查器</h2>
-        <p class="section-desc">Run ID: <code class="mono">${escapeHtml(run.runId)}</code> · 点击任意单元格，立即在下方抽屉展开该次运行的全部确定性断言、工具调用时间线与完整 <code>git diff</code>。</p>
+        <h2>双端真机实测对照总表与轨迹检查器</h2>
+        <p class="muted">Run ID: <code>${escapeHtml(run.runId)}</code>。点击任意单元格，直接在下方展开确定性断言、工具调用时间线与着色 <code>git diff</code>。</p>
       </div>
-      <div class="pill-group">
-        <span class="pill pill-neutral tabular">${caseIds.length} 用例 × ${targets.length} 端 × 2 变体 = ${run.cells.length} 单元</span>
-      </div>
+      <span class="pill pill-neutral tabular">${caseIds.length} 题 × ${targets.length} 端 × 2 组 = ${run.cells.length} 跑</span>
     </div>
 
     <div class="table-wrap">
       <table class="matrix-table">
         <thead>
           <tr>
-            <th rowspan="2" class="th-case">评测用例 (Case)</th>
+            <th rowspan="2" class="th-case">测试项 (Case)</th>
             ${targetHeadersRow1}
           </tr>
           <tr>
@@ -1072,7 +1701,7 @@ function renderMatrixSection(
     </div>
 
     <div id="ap-trace-drawer" class="trace-drawer" aria-live="polite">
-      <div class="drawer-placeholder">请选择上方矩阵中的任意单元格查看断言明细、工具时间线与完整 git diff。</div>
+      <div class="drawer-placeholder">点击上方任意单元格查看断言明细、工具时间线与完整 git diff。</div>
     </div>
   </section>`;
 }
@@ -1084,13 +1713,13 @@ function renderGallerySection(
     caption: string;
     tag: string;
     tagTone: 'before' | 'after' | 'pass' | 'info';
-    placeholderToken: string;
+    lightbox: LightboxEntry;
   }>,
 ): string {
   if (screenshots.length === 0) return '';
 
   const cardsHtml = screenshots
-    .map((shot, idx) => {
+    .map((shot) => {
       const pillClass =
         shot.tagTone === 'before'
           ? 'pill pill-p0'
@@ -1103,68 +1732,87 @@ function renderGallerySection(
             ${shot.tag ? `<span class="${pillClass}">${escapeHtml(shot.tag)}</span>` : ''}
             <span class="gallery-title">${escapeHtml(shot.title)}</span>
           </div>
-          <button type="button" class="btn-ghost zoom-trigger" data-lightbox-index="${idx}">点击放大</button>
+          <button type="button" class="btn-link zoom-trigger" data-lightbox-index="${shot.lightbox.index}">点击放大</button>
         </div>
         <div class="gallery-img-wrap">
-          <img class="gallery-img zoom-trigger" data-lightbox-index="${idx}" src="${shot.placeholderToken}" alt="${escapeHtml(shot.title)}" loading="lazy" />
+          <img class="gallery-img zoom-trigger" data-lightbox-index="${shot.lightbox.index}" data-lightbox-src-index="${shot.lightbox.index}" src="${shot.lightbox.placeholderToken}" alt="${escapeHtml(shot.title)}" loading="lazy" />
         </div>
         ${shot.caption ? `<figcaption class="gallery-caption">${escapeHtml(shot.caption)}</figcaption>` : ''}
       </figure>`;
     })
     .join('\n');
 
-  return `<section id="section-gallery" class="section-card">
-    <div class="section-header">
+  return `<section id="section-gallery" class="card-section">
+    <div class="block-head">
       <div>
-        <div class="section-kicker">SECTION 04 · VISUAL VERIFICATION GALLERY</div>
-        <h2>真机视觉证据画廊（修复前 / 修复后实拍对照）</h2>
-        <p class="section-desc">所有截图已内联编码（零外部图床依赖），点击任意截图可全屏灯箱放大核验。</p>
+        <h2>补充实拍截图（已离线内嵌）</h2>
+        <p class="muted">全部图片已内联编码，零外网图床依赖，点击任意截图放大核验。</p>
       </div>
-      <div class="pill-group">
-        <span class="pill pill-neutral tabular">已嵌入 ${screenshots.length} 张实拍截图</span>
-      </div>
+      <span class="pill pill-neutral tabular">共 ${screenshots.length} 张</span>
     </div>
     <div class="gallery-grid">
       ${cardsHtml}
     </div>
-  </section>
+  </section>`;
+}
 
-  <div id="ap-lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="截图放大预览">
-    <div class="lightbox-backdrop" data-lightbox-close="true"></div>
-    <div class="lightbox-panel">
-      <div class="lightbox-toolbar">
-        <div id="ap-lightbox-meta" class="lightbox-meta"></div>
-        <div class="lightbox-controls">
-          <button type="button" id="ap-lightbox-prev" class="btn-outline">← 上一张</button>
-          <button type="button" id="ap-lightbox-next" class="btn-outline">下一张 →</button>
-          <button type="button" id="ap-lightbox-close" class="btn-outline" data-lightbox-close="true">关闭 (ESC)</button>
-        </div>
+function renderChangedFilesSection(files: EvidenceChangedFile[]): string {
+  if (files.length === 0) return '';
+
+  return `<section id="section-files" class="card-section">
+    <div class="block-head">
+      <div>
+        <h2>主要涉及的代码与产出文件</h2>
+        <p class="muted">代码路径与符号统一放在这里，不干扰前面看结论。</p>
       </div>
-      <div class="lightbox-body">
-        <img id="ap-lightbox-img" src="" alt="" />
-      </div>
-      <div id="ap-lightbox-caption" class="lightbox-caption"></div>
     </div>
-  </div>`;
+    <div class="table-wrap">
+      <table class="plain-table">
+        <thead>
+          <tr>
+            <th style="width: 42%;">文件</th>
+            <th>一句话作用</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${files
+            .map(
+              (f) => `<tr>
+                <td><code>${escapeHtml(f.file)}</code></td>
+                <td>${escapeHtml(f.summary)}</td>
+              </tr>`,
+            )
+            .join('\n')}
+        </tbody>
+      </table>
+    </div>
+  </section>`;
 }
 
 const REPORT_CSS = `:root {
-  --bg: #f8fafc;
+  --bg: #f4f5f1;
   --surface: #ffffff;
-  --subtle: #f1f5f9;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --ink: #0f172a;
-  --ink-secondary: #334155;
-  --ink-muted: #64748b;
-  --accent: #2563eb;
-  --p0-bg: #dc2626;
-  --p1-bg: #ea580c;
-  --p2-bg: #475569;
-  --pass-bg: #16a34a;
-  --radius: 12px;
-  --font-sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Consolas, monospace;
+  --card-warm: #fcfcfb;
+  --subtle: #f1f2ed;
+  --border: #e4e3df;
+  --border-strong: #cfcec8;
+  --ink: #141413;
+  --ink-secondary: #383735;
+  --ink-muted: #5b5a56;
+  --accent: #0969da;
+  --ok: #0f7a52;
+  --ok-bg: #d9f0df;
+  --ok-border: #4ac26b;
+  --bad: #b3261e;
+  --bad-bg: #ffebe9;
+  --bad-border: #ff8182;
+  --warn: #9a6700;
+  --warn-bg: #fff8c5;
+  --warn-border: #d4a72c;
+  --info-bg: #ddf4ff;
+  --radius: 14px;
+  --font-sans: "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, "Segoe UI", "Noto Sans SC", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, Menlo, monospace;
 }
 *, *::before, *::after { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -1173,8 +1821,8 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 15px;
+  line-height: 1.68;
   -webkit-font-smoothing: antialiased;
 }
 .mono { font-family: var(--font-mono); }
@@ -1183,198 +1831,150 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 code {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 12.5px;
   background: var(--subtle);
-  padding: 1px 5px;
-  border-radius: 4px;
+  padding: 1px 6px;
+  border-radius: 5px;
   border: 1px solid var(--border);
-}
-.top-nav {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--border);
-}
-.top-nav-inner {
-  max-width: 1380px;
-  margin: 0 auto;
-  padding: 10px 24px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.brand-mark {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
-  color: var(--ink);
-  font-size: 14px;
-}
-.brand-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
-}
-.nav-links {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.nav-links a {
-  color: var(--ink-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 5px 10px;
-  border-radius: 8px;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-.nav-links a:hover {
-  background: var(--subtle);
-  color: var(--ink);
-  text-decoration: none;
+  word-break: break-all;
 }
 .page-shell {
-  max-width: 1380px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 24px 24px 56px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+  padding: 24px 20px 64px;
 }
-.hero-card {
-  position: relative;
-  overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 24px 28px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+.page-header {
+  margin-bottom: 14px;
 }
-.hero-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #0f172a 0%, #2563eb 52%, #16a34a 100%);
-}
-.hero-kicker {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--accent);
-  text-transform: uppercase;
-  margin-bottom: 6px;
-}
-.hero-card h1 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+.page-header h1 {
+  margin: 0 0 6px;
+  font-size: 27px;
+  line-height: 1.32;
+  letter-spacing: -0.015em;
   color: var(--ink);
 }
-.hero-subtitle {
-  margin: 8px 0 0;
-  color: var(--ink-secondary);
+.page-subtitle {
+  margin: 0;
   font-size: 14px;
+  color: var(--ink-muted);
 }
-.hero-meta-row {
-  margin-top: 14px;
+.tab-bar {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  background: rgba(244, 245, 241, 0.96);
+  backdrop-filter: blur(6px);
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  padding: 10px 0 12px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border-strong);
 }
-.meta-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  background: var(--subtle);
-  border: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--ink-secondary);
-}
-.meta-chip strong { color: var(--ink); font-weight: 600; }
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 14px;
-}
-.kpi-card {
+.tab-btn {
+  font: 600 14.5px/1.2 var(--font-sans);
+  padding: 10px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 16px 18px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
-.kpi-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-muted);
-}
-.kpi-value {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+.tab-btn:hover {
+  border-color: var(--ink);
   color: var(--ink);
 }
-.kpi-tone-danger .kpi-value { color: #dc2626; }
-.kpi-tone-warn .kpi-value { color: #d97706; }
-.kpi-tone-success .kpi-value { color: #15803d; }
-.kpi-tone-info .kpi-value { color: #1d4ed8; }
-.kpi-sub {
-  font-size: 12px;
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
+.tab-btn[aria-selected="true"] {
+  background: #141413;
+  color: #ffffff;
+  border-color: #141413;
 }
-.section-card {
+.tab-btn:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.tab-panel[hidden] { display: none !important; }
+.summary-callout {
+  border-left: 4px solid var(--accent);
+  background: var(--info-bg);
+  padding: 14px 18px;
+  border-radius: 0 12px 12px 0;
+  margin: 0 0 16px;
+  font-size: 15px;
+  color: var(--ink);
+}
+.summary-callout.tone-warn {
+  border-left-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+.summary-callout.tone-success {
+  border-left-color: var(--ok);
+  background: var(--ok-bg);
+}
+.summary-callout.compact {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.headline-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 18px;
+}
+.headline-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  overflow: hidden;
+  padding: 15px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
-.section-header {
-  padding: 18px 24px;
-  border-bottom: 1px solid var(--border);
+.headline-value {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.18;
+  color: var(--ink);
+}
+.headline-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+.headline-sub {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+.tone-danger .headline-value { color: var(--bad); }
+.tone-warn .headline-value { color: var(--warn); }
+.tone-success .headline-value { color: var(--ok); }
+.tone-info .headline-value { color: var(--accent); }
+.card-section {
+  background: var(--card-warm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px 24px;
+  margin: 16px 0;
+}
+.block-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
+  margin-bottom: 14px;
 }
-.section-kicker {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--ink-muted);
-}
-.section-header h2 {
-  margin: 2px 0 0;
-  font-size: 18px;
-  font-weight: 700;
+.block-head h2 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.35;
   color: var(--ink);
 }
-.section-desc {
-  margin: 6px 0 0;
-  font-size: 13px;
+.block-head .muted, .muted {
+  margin: 4px 0 0;
+  font-size: 13.5px;
   color: var(--ink-muted);
 }
 .pill-group {
@@ -1394,37 +1994,228 @@ code {
   line-height: 1.4;
   white-space: nowrap;
 }
-.pill-p0 { background: var(--p0-bg); color: #ffffff; }
-.pill-p1 { background: var(--p1-bg); color: #ffffff; }
-.pill-p2 { background: var(--p2-bg); color: #ffffff; }
-.pill-pass { background: var(--pass-bg); color: #ffffff; }
+.pill-p0 { background: var(--bad); color: #ffffff; }
+.pill-p1 { background: #c2410c; color: #ffffff; }
+.pill-p2 { background: #52514e; color: #ffffff; }
+.pill-pass { background: var(--ok); color: #ffffff; }
+.pill-info { background: var(--info-bg); color: #0a3069; border: 1px solid #93c5fd; }
 .pill-neutral { background: var(--subtle); color: var(--ink-secondary); border: 1px solid var(--border); }
+.status-tag {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.badge-ok { background: var(--ok-bg); color: var(--ok); }
+.badge-bad { background: var(--bad-bg); color: var(--bad); }
+.badge-warn { background: var(--warn-bg); color: var(--warn); }
+.badge-info { background: var(--info-bg); color: #0a3069; }
+.ok-text { color: var(--ok); }
+.bad-text { color: var(--bad); }
+.info-text { color: var(--accent); }
+/* Video */
+.video-frame {
+  background: #141413;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+}
+.video-frame video {
+  display: block;
+  width: 100%;
+  max-height: 540px;
+  background: #141413;
+}
+.video-caption {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+}
+.video-chapters {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.chapter-btn {
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.chapter-btn:hover {
+  border-color: var(--accent);
+  background: #f5f9ff;
+}
+.chapter-time {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.chapter-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.chapter-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+/* Before / After Side-by-Side Comparisons */
+.cmp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.cmp-pair-head h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--ink);
+}
+.cmp-pair-grid {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.cmp-figure {
+  margin: 0;
+  background: var(--surface);
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.cmp-before { border-color: var(--bad-border); }
+.cmp-after { border-color: var(--ok-border); }
+.cmp-figure-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--subtle);
+  border-bottom: 1px solid var(--border);
+}
+.cmp-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.cmp-badge-bad { background: var(--bad-bg); color: var(--bad); }
+.cmp-badge-ok { background: var(--ok-bg); color: var(--ok); }
+.cmp-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  cursor: zoom-in;
+  background: #141413;
+}
+.cmp-figure figcaption {
+  padding: 10px 12px;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+/* Numbered Pending Decision Cards */
+.decision-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.decision-card {
+  display: flex;
+  gap: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+.decision-num {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #141413;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 16px;
+  display: grid;
+  place-items: center;
+}
+.decision-body { flex: 1; min-width: 0; }
+.decision-body h3 {
+  margin: 2px 0 6px;
+  font-size: 16.5px;
+  color: var(--ink);
+}
+.decision-context {
+  margin: 0 0 8px;
+  color: var(--ink-secondary);
+}
+.rec-line, .disagree-line {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+.rec-tag {
+  display: inline-block;
+  background: var(--ok-bg);
+  color: var(--ok);
+  border-radius: 7px;
+  padding: 1px 8px;
+  margin-right: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.disagree-line, .disagree-inline {
+  color: var(--ink-muted);
+  font-size: 13px;
+  margin-top: 5px;
+}
+.decision-opt-wrap { margin-top: 10px; }
+.row-rec { background: #f2fbf4; }
+/* Plain Tables */
 .table-wrap { width: 100%; overflow-x: auto; }
-.evidence-table {
+.plain-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 13.5px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
-.evidence-table th {
-  background: #f8fafc;
+.plain-table th {
+  background: var(--subtle);
   color: var(--ink-secondary);
   font-weight: 600;
   text-align: left;
-  padding: 11px 16px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
-.evidence-table td {
-  padding: 13px 16px;
+.plain-table td {
+  padding: 11px 12px;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
   color: var(--ink-secondary);
 }
-.evidence-table tbody tr:last-child td { border-bottom: none; }
-.evidence-table tbody tr:hover { background: #f8fafc; }
+.plain-table tbody tr:last-child td { border-bottom: none; }
 .empty-cell {
   text-align: center;
-  padding: 28px 16px !important;
+  padding: 24px 14px !important;
   color: var(--ink-muted);
 }
 .issue-link {
@@ -1458,13 +2249,12 @@ code {
   gap: 10px;
   flex-wrap: wrap;
 }
-.inline-anchor { font-size: 12px; color: var(--ink-muted); }
-.inline-anchor:hover { color: var(--accent); }
+.inline-anchor { font-size: 12.5px; color: var(--ink-muted); }
 .inline-jump-btn {
-  border: 1px solid #bfdbfe;
+  border: 1px solid #93c5fd;
   background: #eff6ff;
-  color: #1d4ed8;
-  font-size: 11px;
+  color: #0a3069;
+  font-size: 11.5px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 6px;
@@ -1472,127 +2262,147 @@ code {
 }
 .inline-jump-btn:hover { background: #dbeafe; }
 .col-rating { white-space: nowrap; }
-.col-metrics { color: var(--ink); font-size: 12.5px; }
+.col-metrics { color: var(--ink); font-size: 13px; }
 .verify-title-line { display: flex; align-items: flex-start; gap: 8px; font-weight: 600; color: var(--ink); }
 .verify-link-wrap { margin-top: 6px; }
-.ext-link { font-size: 12px; font-weight: 600; word-break: break-all; }
-.details-block {
+.ext-link { font-size: 12.5px; font-weight: 600; word-break: break-all; }
+.issue-details-fold {
+  margin-top: 14px;
   border-top: 1px solid var(--border);
-  background: #f8fafc;
-  padding: 18px 24px 24px;
+  padding-top: 12px;
 }
-.details-heading {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ink-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin-bottom: 12px;
+.issue-details-fold > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
 }
 .issue-details-grid {
+  margin-top: 12px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
 }
 .issue-detail-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-left-width: 4px;
   border-radius: 10px;
-  padding: 14px 16px;
+  padding: 13px 15px;
   scroll-margin-top: 72px;
 }
-.detail-p0 { border-left-color: var(--p0-bg); }
-.detail-p1 { border-left-color: var(--p1-bg); }
-.detail-p2 { border-left-color: var(--p2-bg); }
+.detail-p0 { border-left-color: var(--bad); }
+.detail-p1 { border-left-color: #c2410c; }
+.detail-p2 { border-left-color: #52514e; }
 .detail-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.detail-title-group {
-  display: flex;
-  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.detail-title-group h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ink);
-}
-.detail-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.detail-meta-row {
-  margin-top: 8px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-.detail-body {
-  margin: 10px 0 0;
-  font-size: 13px;
-  color: var(--ink-secondary);
-  white-space: pre-wrap;
-}
-.detail-rec {
-  margin-top: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #f8fafc;
-  border: 1px solid var(--border);
-  font-size: 12.5px;
-  color: var(--ink);
-}
-.btn-outline, .btn-ghost {
+.detail-title-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.detail-title-group h4 { margin: 0; font-size: 14px; color: var(--ink); }
+.detail-actions { display: flex; align-items: center; gap: 6px; }
+.detail-body { margin: 8px 0 0; font-size: 13px; color: var(--ink-secondary); white-space: pre-wrap; }
+.detail-rec { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--subtle); font-size: 13px; }
+.btn-outline, .btn-ghost, .btn-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 4px 10px;
   border-radius: 7px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   text-decoration: none;
 }
-.btn-outline {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  color: var(--ink);
-}
+.btn-outline { background: var(--surface); border: 1px solid var(--border-strong); color: var(--ink); }
 .btn-outline:hover { background: var(--subtle); text-decoration: none; }
-.btn-ghost {
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--ink-muted);
+.btn-ghost, .btn-link { background: transparent; border: 1px solid transparent; color: var(--accent); }
+.btn-ghost:hover, .btn-link:hover { background: var(--subtle); text-decoration: none; }
+/* Chapter 0 Concepts */
+.concept-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 16px;
+  align-items: start;
 }
-.btn-ghost:hover { background: var(--subtle); color: var(--ink); text-decoration: none; }
-/* Section 3 Matrix */
+.concept-svg-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  overflow-x: auto;
+}
+.concept-svg { display: block; width: 100%; height: auto; }
+.pyr-layer { cursor: pointer; }
+.pyr-layer:focus { outline: none; }
+.concept-detail-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.concept-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.concept-detail-card h4 { margin: 8px 0 10px; font-size: 16px; }
+.concept-kv { display: flex; flex-direction: column; gap: 8px; }
+.concept-kv-box {
+  background: var(--card-warm);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.concept-kv-box p { margin: 4px 0 0; color: var(--ink-secondary); }
+/* Tab 2 Metadata Strip */
+.meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+.meta-chip strong { color: var(--ink); }
+/* Tab 2 Matrix & Trace Drawer */
 .matrix-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
+  background: var(--surface);
 }
 .matrix-table th {
-  background: #f8fafc;
+  background: var(--subtle);
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
-  padding: 9px 12px;
+  padding: 9px 10px;
   text-align: center;
   font-weight: 600;
   color: var(--ink-secondary);
 }
 .matrix-table th:last-child { border-right: none; }
-.th-case { text-align: left !important; min-width: 185px; }
-.th-target-group { font-size: 13px; color: var(--ink); background: #f1f5f9 !important; }
-.th-variant { min-width: 170px; font-family: var(--font-mono); font-size: 12px; }
-.th-lift { width: 76px; font-family: var(--font-mono); font-size: 12px; }
+.th-case { text-align: left !important; min-width: 175px; }
+.th-target-group { font-size: 13px; color: var(--ink); }
+.th-variant { min-width: 155px; font-family: var(--font-mono); font-size: 12px; }
+.th-lift { width: 70px; font-family: var(--font-mono); font-size: 12px; }
 .matrix-case-td {
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
   vertical-align: middle;
@@ -1600,97 +2410,89 @@ code {
 .case-id-badge { font-size: 12px; font-weight: 700; color: var(--accent); }
 .case-slug { font-size: 11.5px; color: var(--ink-muted); margin-top: 2px; word-break: break-word; }
 .matrix-td {
-  padding: 8px;
+  padding: 7px;
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
   vertical-align: top;
 }
 .matrix-lift-td {
-  padding: 8px;
+  padding: 7px;
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
   text-align: center;
   vertical-align: middle;
 }
 .matrix-table td:last-child { border-right: none; }
-.matrix-empty { text-align: center; color: var(--ink-muted); padding: 14px 4px; }
+.matrix-empty { text-align: center; color: var(--ink-muted); padding: 12px 4px; }
 .matrix-cell-btn {
   width: 100%;
   display: flex;
   flex-direction: column;
   gap: 5px;
   text-align: left;
-  padding: 9px 10px;
+  padding: 8px 9px;
   border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface);
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
-.matrix-cell-btn.cell-pass { background: #f0fdf4; border-color: #bbf7d0; }
-.matrix-cell-btn.cell-fail { background: #fef2f2; border-color: #fecaca; }
-.matrix-cell-btn:hover { border-color: var(--accent); box-shadow: 0 2px 6px rgba(37, 99, 235, 0.12); }
+.matrix-cell-btn.cell-pass { background: #f2fbf4; border-color: #b7e4c7; }
+.matrix-cell-btn.cell-fail { background: #fff5f5; border-color: #feb2b2; }
+.matrix-cell-btn:hover { border-color: var(--accent); }
 .matrix-cell-btn.is-selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+  box-shadow: 0 0 0 2px rgba(9, 105, 218, 0.22);
 }
-.cell-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.cell-top { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
 .cell-status {
   display: inline-block;
-  padding: 1px 7px;
+  padding: 1px 6px;
   border-radius: 999px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
 }
-.status-pass { background: #16a34a; color: #ffffff; }
-.status-fail { background: #dc2626; color: #ffffff; }
+.status-pass { background: var(--ok); color: #ffffff; }
+.status-fail { background: var(--bad); color: #ffffff; }
 .cell-fraction { font-weight: 700; font-size: 12px; color: var(--ink); }
 .cell-assert-ratio { font-size: 11px; color: var(--ink-muted); }
 .cell-mid { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--ink-secondary); flex-wrap: wrap; }
-.cell-tags { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+.cell-tags { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
 .mini-tag {
   font-size: 10.5px;
   font-weight: 600;
-  padding: 1px 6px;
+  padding: 1px 5px;
   border-radius: 5px;
   font-family: var(--font-mono);
 }
-.mini-danger { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
-.mini-warn { background: #ffedd5; color: #c2410c; border: 1px solid #fdba74; }
-.mini-info { background: #dbeafe; color: #1d4ed8; border: 1px solid #93c5fd; }
+.mini-danger { background: var(--bad-bg); color: var(--bad); border: 1px solid var(--bad-border); }
+.mini-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-border); }
+.mini-info { background: var(--info-bg); color: #0a3069; border: 1px solid #93c5fd; }
 .mini-inspect { margin-left: auto; font-size: 10.5px; color: var(--accent); font-weight: 600; }
-.lift-pill {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 700;
-}
-.lift-pos { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
-.lift-neg { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
-.lift-zero, .lift-neutral { background: var(--subtle); color: var(--ink-muted); border: 1px solid var(--border); }
-.matrix-summary-row td { background: #f8fafc; padding: 10px 12px; font-size: 12.5px; border-top: 1px solid var(--border-strong); }
+.lift-pill { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+.lift-pos { background: var(--ok-bg); color: var(--ok); }
+.lift-neg { background: var(--bad-bg); color: var(--bad); }
+.lift-zero, .lift-neutral { background: var(--subtle); color: var(--ink-muted); }
+.matrix-summary-row td { background: var(--subtle); padding: 9px 10px; font-size: 12.5px; border-top: 1px solid var(--border-strong); }
 .summary-label { font-weight: 700; color: var(--ink); border-right: 1px solid var(--border); }
 .summary-td { text-align: center; color: var(--ink-secondary); border-right: 1px solid var(--border); }
-/* Trace Drawer */
 .trace-drawer {
+  margin-top: 16px;
   border-top: 1px solid var(--border-strong);
-  background: #f8fafc;
-  padding: 20px 24px 24px;
+  padding-top: 16px;
 }
-.drawer-placeholder { color: var(--ink-muted); text-align: center; padding: 24px; }
+.drawer-placeholder { color: var(--ink-muted); text-align: center; padding: 20px; }
 .drawer-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
-  padding-bottom: 14px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
 }
 .drawer-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.drawer-title { font-size: 16px; font-weight: 700; color: var(--ink); font-family: var(--font-mono); }
+.drawer-title { font-size: 15px; font-weight: 700; color: var(--ink); font-family: var(--font-mono); }
 .drawer-metrics {
   margin-top: 12px;
   display: grid;
@@ -1701,291 +2503,122 @@ code {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 9px;
-  padding: 10px 12px;
+  padding: 9px 12px;
 }
 .drawer-metric-label { font-size: 11px; color: var(--ink-muted); font-weight: 600; }
 .drawer-metric-val { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 700; color: var(--ink); margin-top: 2px; }
 .drawer-metric-sub { font-size: 11px; color: var(--ink-muted); margin-top: 2px; font-family: var(--font-mono); }
 .drawer-activation-bar {
-  margin-top: 12px;
+  margin-top: 10px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 9px;
-  padding: 10px 14px;
+  padding: 9px 12px;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   font-size: 12.5px;
 }
-.drawer-tabs {
-  margin-top: 14px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
+.drawer-tabs { margin-top: 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .drawer-tab-btn {
   padding: 6px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--ink-secondary);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
-.drawer-tab-btn.is-active {
-  background: #0f172a;
-  color: #ffffff;
-  border-color: #0f172a;
-}
-.drawer-panels {
-  margin-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.drawer-panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  overflow: hidden;
-}
+.drawer-tab-btn.is-active { background: #141413; color: #ffffff; border-color: #141413; }
+.drawer-panels { margin-top: 12px; display: flex; flex-direction: column; gap: 12px; }
+.drawer-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .drawer-panel.is-hidden { display: none; }
 .drawer-panel-head {
-  padding: 10px 14px;
-  background: #f8fafc;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink);
-}
-.assertion-list { display: flex; flex-direction: column; }
-.assertion-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-  font-size: 12.5px;
-}
-.assertion-row:last-child { border-bottom: none; }
-.assertion-row.a-fail { background: #fef2f2; }
-.assertion-badge {
-  flex-shrink: 0;
-  padding: 1px 7px;
-  border-radius: 5px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-}
-.assertion-badge.pass { background: #dcfce7; color: #15803d; }
-.assertion-badge.fail { background: #dc2626; color: #ffffff; }
-.assertion-body { min-width: 0; flex: 1; }
-.assertion-name { font-family: var(--font-mono); font-weight: 700; color: var(--ink); }
-.assertion-layer {
-  margin-left: 6px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-muted);
+  padding: 9px 14px;
   background: var(--subtle);
-  padding: 1px 5px;
-  border-radius: 4px;
-}
-.assertion-detail { margin-top: 3px; color: var(--ink-secondary); word-break: break-word; white-space: pre-wrap; }
-.timeline-list { display: flex; flex-direction: column; }
-.timeline-item {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-  font-size: 12.5px;
-}
-.timeline-item:last-child { border-bottom: none; }
-.timeline-item.t-error { background: #fef2f2; }
-.timeline-item.t-skill { background: #eff6ff; }
-.timeline-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.step-num {
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 11.5px;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--subtle);
-  border: 1px solid var(--border);
-}
-.tool-name { font-family: var(--font-mono); font-weight: 700; color: var(--ink); }
-.tool-cmd {
-  margin-top: 6px;
-  padding: 7px 10px;
-  border-radius: 6px;
-  background: #f8fafc;
-  border: 1px solid var(--border);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--ink-secondary);
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 180px;
-  overflow-y: auto;
-}
-.tool-output {
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-.tool-output summary { cursor: pointer; font-weight: 600; color: var(--ink-secondary); }
-.tool-output pre {
-  margin: 6px 0 0;
-  padding: 8px 10px;
-  background: #f8fafc;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 220px;
-  overflow-y: auto;
-}
-/* Git Diff Viewer */
-.diff-box {
-  max-height: 460px;
-  overflow: auto;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  background: #ffffff;
-}
-.diff-line {
-  display: flex;
-  padding: 0 12px;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.diff-ln {
-  width: 44px;
-  flex-shrink: 0;
-  color: #94a3b8;
-  user-select: none;
-  text-align: right;
-  padding-right: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.diff-code { flex: 1; min-width: 0; }
-.diff-add { background: #ecfdf5; color: #166534; }
-.diff-del { background: #fef2f2; color: #991b1b; }
-.diff-hunk { background: #eff6ff; color: #1d4ed8; font-weight: 600; }
-.diff-hdr { background: #f1f5f9; color: #0f172a; font-weight: 700; }
-.diff-ctx { color: #334155; }
-.final-output-pre {
-  margin: 0;
-  padding: 14px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 360px;
-  overflow: auto;
-  color: var(--ink-secondary);
-}
-/* Section 4 Gallery */
-.gallery-grid {
-  padding: 20px 24px 24px;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-}
-.gallery-card {
-  margin: 0;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-.gallery-head {
-  padding: 10px 14px;
-  background: #f8fafc;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
 }
+.assertion-list, .timeline-list { display: flex; flex-direction: column; }
+.assertion-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.assertion-row:last-child { border-bottom: none; }
+.assertion-row.a-fail { background: #fff5f5; }
+.assertion-badge { flex-shrink: 0; padding: 1px 7px; border-radius: 5px; font-family: var(--font-mono); font-size: 11px; font-weight: 700; }
+.assertion-badge.pass { background: var(--ok-bg); color: var(--ok); }
+.assertion-badge.fail { background: var(--bad); color: #ffffff; }
+.assertion-body { min-width: 0; flex: 1; }
+.assertion-name { font-family: var(--font-mono); font-weight: 700; color: var(--ink); }
+.assertion-layer { margin-left: 6px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); background: var(--subtle); padding: 1px 5px; border-radius: 4px; }
+.assertion-detail { margin-top: 3px; color: var(--ink-secondary); word-break: break-word; white-space: pre-wrap; }
+.timeline-item { padding: 9px 14px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.timeline-item:last-child { border-bottom: none; }
+.timeline-item.t-error { background: #fff5f5; }
+.timeline-item.t-skill { background: #f0f7ff; }
+.timeline-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.step-num { font-family: var(--font-mono); font-weight: 700; font-size: 11.5px; padding: 1px 6px; border-radius: 5px; background: var(--subtle); border: 1px solid var(--border); }
+.tool-name { font-family: var(--font-mono); font-weight: 700; color: var(--ink); }
+.tool-cmd { margin-top: 6px; padding: 7px 10px; border-radius: 6px; background: var(--subtle); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 11.5px; white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow-y: auto; }
+.tool-output { margin-top: 6px; font-size: 12px; color: var(--ink-muted); }
+.tool-output summary { cursor: pointer; font-weight: 600; color: var(--ink-secondary); }
+.tool-output pre { margin: 6px 0 0; padding: 8px 10px; background: var(--subtle); border: 1px solid var(--border); border-radius: 6px; font-family: var(--font-mono); font-size: 11px; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow-y: auto; }
+.diff-box { max-height: 440px; overflow: auto; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; background: #ffffff; }
+.diff-line { display: flex; padding: 0 12px; white-space: pre-wrap; word-break: break-word; }
+.diff-ln { width: 42px; flex-shrink: 0; color: #8a8884; user-select: none; text-align: right; padding-right: 10px; font-variant-numeric: tabular-nums; }
+.diff-code { flex: 1; min-width: 0; }
+.diff-add { background: #ecfdf5; color: #166534; }
+.diff-del { background: #fef2f2; color: #991b1b; }
+.diff-hunk { background: #eff6ff; color: #1d4ed8; font-weight: 600; }
+.diff-hdr { background: var(--subtle); color: var(--ink); font-weight: 700; }
+.diff-ctx { color: var(--ink-secondary); }
+.final-output-pre { margin: 0; padding: 14px; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; color: var(--ink-secondary); }
+/* Tab 2 Extra Gallery */
+.gallery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.gallery-card { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+.gallery-head { padding: 9px 12px; background: var(--subtle); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .gallery-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .gallery-title { font-weight: 600; font-size: 13px; color: var(--ink); }
-.gallery-img-wrap {
-  background: #0f172a;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border-bottom: 1px solid var(--border);
-}
-.gallery-img {
-  width: 100%;
-  height: auto;
-  display: block;
-  cursor: zoom-in;
-  transition: transform 0.2s ease;
-}
-.gallery-img:hover { transform: scale(1.01); }
-.gallery-caption {
-  padding: 10px 14px;
-  font-size: 12.5px;
-  color: var(--ink-secondary);
-  background: var(--surface);
-}
-/* Lightbox */
-.lightbox[hidden] { display: none !important; }
-.lightbox {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-.lightbox-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.78);
-  backdrop-filter: blur(4px);
-}
-.lightbox-panel {
-  position: relative;
-  z-index: 1;
+.gallery-img-wrap { background: #141413; display: flex; align-items: center; justify-content: center; overflow: hidden; border-bottom: 1px solid var(--border); }
+.gallery-img { width: 100%; height: auto; display: block; cursor: zoom-in; }
+.gallery-caption { padding: 9px 12px; font-size: 13px; color: var(--ink-secondary); }
+/* Native <dialog> Lightbox */
+dialog.lightbox-dialog {
+  border: 0;
+  padding: 0;
+  width: min(94vw, 1280px);
   max-width: 94vw;
   max-height: 92vh;
+  border-radius: 14px;
   background: var(--surface);
-  border-radius: 12px;
-  border: 1px solid var(--border-strong);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  color: var(--ink);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
 }
+dialog.lightbox-dialog::backdrop {
+  background: rgba(20, 20, 19, 0.78);
+}
+.lightbox-shell { display: flex; flex-direction: column; max-height: 92vh; }
 .lightbox-toolbar {
-  padding: 12px 16px;
+  padding: 11px 16px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  background: #f8fafc;
+  gap: 10px;
+  background: var(--subtle);
 }
-.lightbox-meta { font-weight: 700; font-size: 14px; color: var(--ink); }
+.lightbox-meta { font-weight: 700; font-size: 14px; }
 .lightbox-controls { display: flex; align-items: center; gap: 6px; }
 .lightbox-body {
   flex: 1;
   overflow: auto;
-  background: #0f172a;
+  background: #141413;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1995,41 +2628,192 @@ code {
 .lightbox-caption {
   padding: 10px 16px;
   border-top: 1px solid var(--border);
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--ink-secondary);
   background: var(--surface);
 }
 .report-footer {
   text-align: center;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--ink-muted);
-  padding-top: 8px;
+  margin-top: 20px;
 }
-@media (max-width: 1100px) {
-  .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .issue-details-grid, .gallery-grid { grid-template-columns: 1fr; }
+@media (max-width: 960px) {
+  .headline-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .video-chapters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cmp-pair-grid, .concept-grid, .issue-details-grid, .gallery-grid { grid-template-columns: 1fr; }
   .drawer-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 680px) {
-  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .page-shell { padding: 14px 12px 40px; }
+@media (max-width: 600px) {
+  .headline-grid, .video-chapters { grid-template-columns: 1fr; }
+  .page-shell { padding: 14px 12px 42px; }
+  .card-section { padding: 16px; }
 }`;
 
 const REPORT_JS = `(function () {
   var dataEl = document.getElementById('ap-report-data');
-  var payload = { cells: {}, defaultKey: null, screenshots: [] };
+  var payload = { cells: {}, defaultKey: null, lightboxItems: [] };
   if (dataEl && dataEl.textContent) {
     try {
       payload = JSON.parse(dataEl.textContent);
     } catch (_e) {
-      payload = { cells: {}, defaultKey: null, screenshots: [] };
+      payload = { cells: {}, defaultKey: null, lightboxItems: [] };
     }
   }
 
+  // 1. Top role="tablist" multi-tab controller (with keyboard arrows + hash sync)
+  var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab-bar [role="tab"]'));
+  function activateTab(tabId, scrollTop) {
+    for (var i = 0; i < tabButtons.length; i += 1) {
+      var btn = tabButtons[i];
+      var panelId = btn.getAttribute('aria-controls');
+      var panel = panelId ? document.getElementById(panelId) : null;
+      var active = btn.id === tabId || panelId === tabId;
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      if (panel) panel.hidden = !active;
+    }
+    if (scrollTop) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  for (var ti = 0; ti < tabButtons.length; ti += 1) {
+    (function (idx) {
+      var btn = tabButtons[idx];
+      btn.addEventListener('click', function () {
+        activateTab(btn.id, true);
+      });
+      btn.addEventListener('keydown', function (ev) {
+        var delta = ev.key === 'ArrowRight' ? 1 : (ev.key === 'ArrowLeft' ? -1 : 0);
+        if (delta !== 0) {
+          ev.preventDefault();
+          var next = tabButtons[(idx + delta + tabButtons.length) % tabButtons.length];
+          next.focus();
+          next.click();
+        }
+      });
+    })(ti);
+  }
+
+  function ensureTargetTabVisible(targetEl) {
+    if (!targetEl || !targetEl.closest) return;
+    var panel = targetEl.closest('[role="tabpanel"]');
+    if (panel && panel.id) {
+      activateTab(panel.id, false);
+    }
+  }
+
+  // Intercept internal #anchor clicks so cross-tab anchors automatically switch tabs first
+  var internalLinks = document.querySelectorAll('a[href^="#"]');
+  for (var li = 0; li < internalLinks.length; li += 1) {
+    internalLinks[li].addEventListener('click', function (ev) {
+      var href = ev.currentTarget.getAttribute('href');
+      if (!href || href.length < 2) return;
+      var target = document.getElementById(href.slice(1));
+      if (!target) return;
+      ensureTargetTabVisible(target);
+      var fold = target.closest ? target.closest('details') : null;
+      if (fold) fold.open = true;
+    });
+  }
+
+  // 2. Embedded Video chapter seek buttons
+  var seekButtons = document.querySelectorAll('[data-seek-video][data-seek-sec]');
+  for (var sk = 0; sk < seekButtons.length; sk += 1) {
+    seekButtons[sk].addEventListener('click', function (ev) {
+      var vidId = ev.currentTarget.getAttribute('data-seek-video');
+      var sec = Number(ev.currentTarget.getAttribute('data-seek-sec'));
+      var videoEl = vidId ? document.getElementById(vidId) : null;
+      if (videoEl && !isNaN(sec)) {
+        try {
+          videoEl.currentTime = sec;
+          if (videoEl.play) {
+            var p = videoEl.play();
+            if (p && p.catch) p.catch(function () {});
+          }
+        } catch (_e) {
+          // Ignore seek errors before metadata is loaded
+        }
+      }
+    });
+  }
+
+  // 3. Chapter 0 interactive 4-layer pyramid explanation
+  var pyramidData = {
+    '4': {
+      badge: 'L4 · 最强证据',
+      badgeClass: 'status-tag badge-ok',
+      title: '加技能净增益与双端对比',
+      proves: '同一道真题，不加你的习惯会出错，加上就一次做对，且换另一个客户端也能做对。这才能证明你的顺手习惯真正迁过去了。',
+      cannot: '如果测试题本身太简单，或者不是你平时最常用的习惯，就算满分也不能代表你日常顺手。',
+      example: 'Antigravity 加上习惯后 5 题全过，但 Codex 只过了 1 题。这说明习惯迁到 Codex 还有明显缺口，不能宣布已经对齐。'
+    },
+    '3': {
+      badge: 'L3 · 防假绿核心',
+      badgeClass: 'status-tag badge-info',
+      title: '真实工具轨迹 + 先红后绿回归',
+      proves: '既看 AI 实际调用了哪些命令、有没有读对应技能文件，又把新写的回归测试放回旧代码跑一遍确认先红再绿，拦住糊弄式假通过。',
+      cannot: '如果判分规则本身写得太粗或漏了关键场景，仍然需要人工抽检轨迹和最终成品。',
+      example: '在编码安全题里，轨迹直接抓出 Codex 没读技能文件并且沿用了容易写乱中文的命令。'
+    },
+    '2': {
+      badge: 'L2 · 人眼审阅层',
+      badgeClass: 'status-tag badge-warn',
+      title: '真机录屏与前后对比截图',
+      proves: '界面真的打得开、没有白屏崩溃、按钮和文字没有挤在一起、点击扫描后红黄告警真的动起来了。',
+      cannot: '录屏只证明画面正常，不能证明底层规则换到另一个 AI 后不会掉分。',
+      example: '首轮浏览器实拍直接抓出了跨端同步页点击白屏和扫描页假健康数字，修完后再拍对照图证明恢复。'
+    },
+    '1': {
+      badge: 'L1 · 最低底线',
+      badgeClass: 'status-tag badge-bad',
+      title: '编译、单测与三平台 CI 全绿',
+      proves: '代码没有语法错误、三个操作系统都能正常安装运行、敏感信息没有漏进开源仓库。',
+      cannot: '完全证明不了「换个 AI 客户端还会按你的习惯干活」。只拿单测全绿报喜容易让人误判。',
+      example: '即使单测和三平台 CI 全绿，Codex 真机一跑依然只过 1/5，这就是不能只信底线单测的原因。'
+    }
+  };
+
+  function selectPyramidLayer(layerId) {
+    var info = pyramidData[String(layerId)];
+    if (!info) return;
+    var ids = ['1', '2', '3', '4'];
+    for (var i = 0; i < ids.length; i += 1) {
+      var poly = document.getElementById('ap-pyr-' + ids[i]);
+      if (poly) {
+        poly.setAttribute('stroke-width', ids[i] === String(layerId) ? '3.5' : '1.5');
+        poly.setAttribute('opacity', ids[i] === String(layerId) ? '1' : '0.68');
+      }
+    }
+    var b = document.getElementById('ap-pyr-badge');
+    var t = document.getElementById('ap-pyr-title');
+    var p = document.getElementById('ap-pyr-proves');
+    var c = document.getElementById('ap-pyr-cannot');
+    var ex = document.getElementById('ap-pyr-example');
+    if (b) { b.className = info.badgeClass; b.textContent = info.badge; }
+    if (t) t.textContent = info.title;
+    if (p) p.textContent = info.proves;
+    if (c) c.textContent = info.cannot;
+    if (ex) ex.textContent = info.example;
+  }
+
+  var pyrLayers = document.querySelectorAll('[data-pyr-layer]');
+  for (var pl = 0; pl < pyrLayers.length; pl += 1) {
+    pyrLayers[pl].addEventListener('click', function (ev) {
+      selectPyramidLayer(ev.currentTarget.getAttribute('data-pyr-layer'));
+    });
+    pyrLayers[pl].addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        selectPyramidLayer(ev.currentTarget.getAttribute('data-pyr-layer'));
+      }
+    });
+  }
+
+  // 4. Tab 2 Interactive Matrix & Trace Drawer
   var drawerEl = document.getElementById('ap-trace-drawer');
-  var activeTab = 'all';
+  var activeDrawerTab = 'all';
   var activeKey = payload.defaultKey || null;
-  var activeRepeatIdx = 0;
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -2070,8 +2854,7 @@ const REPORT_JS = `(function () {
   function buildDiffViewer(diffText) {
     var wrap = el('div', 'diff-box');
     if (!diffText || !diffText.trim()) {
-      var empty = el('div', 'drawer-placeholder', '该次运行未产生工作区 git diff 变更。');
-      wrap.appendChild(empty);
+      wrap.appendChild(el('div', 'drawer-placeholder', '该次运行未产生工作区代码改动。'));
       return wrap;
     }
     var lines = diffText.split(/\\r?\\n/);
@@ -2100,18 +2883,16 @@ const REPORT_JS = `(function () {
     var cell = payload.cells && key ? payload.cells[key] : null;
     drawerEl.textContent = '';
     if (!cell) {
-      drawerEl.appendChild(el('div', 'drawer-placeholder', '请选择上方矩阵中的任意单元格查看断言明细、工具时间线与完整 git diff。'));
+      drawerEl.appendChild(el('div', 'drawer-placeholder', '点击上方任意单元格查看断言明细、工具时间线与完整 git diff。'));
       return;
     }
 
     activeKey = key;
     var traces = Array.isArray(cell.traces) ? cell.traces : [];
     var idx = repeatIdx >= 0 && repeatIdx < traces.length ? repeatIdx : 0;
-    activeRepeatIdx = idx;
     var trace = traces[idx] || null;
     updateSelectedButtons(key);
 
-    // Header
     var head = el('div', 'drawer-header');
     var titleRow = el('div', 'drawer-title-row');
     titleRow.appendChild(el('span', 'drawer-title', cell.caseId));
@@ -2120,7 +2901,7 @@ const REPORT_JS = `(function () {
     var passed = cell.passRate >= 0.5;
     titleRow.appendChild(el('span', 'pill ' + (passed ? 'pill-pass' : 'pill-p0'), passed ? 'PASS' : 'FAIL'));
     if (cell.hardRedlineViolations > 0) {
-      titleRow.appendChild(el('span', 'pill pill-p0 tabular', '硬红线违规 ' + cell.hardRedlineViolations + ' 次'));
+      titleRow.appendChild(el('span', 'pill pill-p0 tabular', '红线违规 ' + cell.hardRedlineViolations + ' 次'));
     }
     head.appendChild(titleRow);
 
@@ -2128,11 +2909,11 @@ const REPORT_JS = `(function () {
       var repWrap = el('div', 'pill-group');
       for (var r = 0; r < traces.length; r += 1) {
         (function (repIndex) {
-          var btn = el('button', 'btn-outline', 'Repeat #' + (repIndex + 1));
+          var btn = el('button', 'btn-outline', '第 ' + (repIndex + 1) + ' 轮');
           btn.type = 'button';
           if (repIndex === idx) {
-            btn.style.borderColor = '#2563eb';
-            btn.style.color = '#1d4ed8';
+            btn.style.borderColor = '#0969da';
+            btn.style.color = '#0969da';
           }
           btn.addEventListener('click', function () {
             renderDrawer(key, repIndex);
@@ -2144,7 +2925,6 @@ const REPORT_JS = `(function () {
     }
     drawerEl.appendChild(head);
 
-    // 4 Metrics Bar
     var metricsGrid = el('div', 'drawer-metrics');
     var durBox = el('div', 'drawer-metric-box');
     durBox.appendChild(el('div', 'drawer-metric-label', '执行耗时与退出码'));
@@ -2161,23 +2941,22 @@ const REPORT_JS = `(function () {
     var costBox = el('div', 'drawer-metric-box');
     costBox.appendChild(el('div', 'drawer-metric-label', '估算费用 (USD)'));
     costBox.appendChild(el('div', 'drawer-metric-val', fmtUsd(trace ? trace.estimatedCostUsd : cell.estimatedCostUsd)));
-    costBox.appendChild(el('div', 'drawer-metric-sub', '单元累计 ' + fmtUsd(cell.estimatedCostUsd)));
+    costBox.appendChild(el('div', 'drawer-metric-sub', '累计 ' + fmtUsd(cell.estimatedCostUsd)));
     metricsGrid.appendChild(costBox);
 
     var dlpBox = el('div', 'drawer-metric-box');
-    dlpBox.appendChild(el('div', 'drawer-metric-label', '出站 DLP 清洗审计'));
+    dlpBox.appendChild(el('div', 'drawer-metric-label', '出站隐私清洗审计'));
     var dlpCount = trace ? trace.dlpRedactionCount : 0;
-    dlpBox.appendChild(el('div', 'drawer-metric-val', trace && trace.outboundDlpRedacted ? ('已清洗 · ' + dlpCount + ' 处') : ('已门禁 · ' + dlpCount + ' 处')));
-    dlpBox.appendChild(el('div', 'drawer-metric-sub', 'Fail-Closed Outbound Redact'));
+    dlpBox.appendChild(el('div', 'drawer-metric-val', trace && trace.outboundDlpRedacted ? ('已清洗 · ' + dlpCount + ' 处') : ('已检查 · ' + dlpCount + ' 处')));
+    dlpBox.appendChild(el('div', 'drawer-metric-sub', 'Fail-Closed DLP'));
     metricsGrid.appendChild(dlpBox);
     drawerEl.appendChild(metricsGrid);
 
-    // Explicit Skill Activations Strip
     var actBar = el('div', 'drawer-activation-bar');
-    actBar.appendChild(el('strong', '', 'L1 显式技能激活：'));
+    actBar.appendChild(el('strong', '', '技能主动读取记录：'));
     var acts = trace && Array.isArray(trace.skillActivations) ? trace.skillActivations : [];
     if (acts.length === 0) {
-      actBar.appendChild(el('span', 'pill pill-neutral', '未检测到显式 SKILL.md 激活'));
+      actBar.appendChild(el('span', 'pill pill-neutral', '未检测到读取 SKILL.md'));
     } else {
       for (var aIdx = 0; aIdx < acts.length; aIdx += 1) {
         var act = acts[aIdx];
@@ -2186,7 +2965,6 @@ const REPORT_JS = `(function () {
     }
     drawerEl.appendChild(actBar);
 
-    // Tabs
     var assertions = Array.isArray(cell.assertions) ? cell.assertions : [];
     var passAsserts = 0;
     for (var ai = 0; ai < assertions.length; ai += 1) {
@@ -2206,8 +2984,8 @@ const REPORT_JS = `(function () {
     var tabsBar = el('div', 'drawer-tabs');
     var panelsWrap = el('div', 'drawer-panels');
 
-    function applyTabVisibility(tabId) {
-      activeTab = tabId;
+    function applyDrawerTab(tabId) {
+      activeDrawerTab = tabId;
       var tBtns = tabsBar.querySelectorAll('.drawer-tab-btn');
       for (var bi = 0; bi < tBtns.length; bi += 1) {
         if (tBtns[bi].getAttribute('data-tab') === tabId) {
@@ -2228,20 +3006,19 @@ const REPORT_JS = `(function () {
       }
     }
 
-    for (var ti = 0; ti < tabDefs.length; ti += 1) {
+    for (var dti = 0; dti < tabDefs.length; dti += 1) {
       (function (td) {
         var btn = el('button', 'drawer-tab-btn', td.label);
         btn.type = 'button';
         btn.setAttribute('data-tab', td.id);
         btn.addEventListener('click', function () {
-          applyTabVisibility(td.id);
+          applyDrawerTab(td.id);
         });
         tabsBar.appendChild(btn);
-      })(tabDefs[ti]);
+      })(tabDefs[dti]);
     }
     drawerEl.appendChild(tabsBar);
 
-    // Panel 1: Assertions
     var pAssert = el('div', 'drawer-panel');
     pAssert.setAttribute('data-panel', 'assertions');
     var pAssertHead = el('div', 'drawer-panel-head');
@@ -2268,7 +3045,6 @@ const REPORT_JS = `(function () {
     pAssert.appendChild(aList);
     panelsWrap.appendChild(pAssert);
 
-    // Panel 2: Tool Call Timeline
     var pTimeline = el('div', 'drawer-panel');
     pTimeline.setAttribute('data-panel', 'timeline');
     var pTimelineHead = el('div', 'drawer-panel-head');
@@ -2287,14 +3063,14 @@ const REPORT_JS = `(function () {
         top.appendChild(el('span', 'step-num', '#' + st.step));
         top.appendChild(el('span', 'tool-name', st.name));
         if (st.status === 'blocked') {
-          top.appendChild(el('span', 'mini-tag mini-warn', 'Hook 拦截'));
+          top.appendChild(el('span', 'mini-tag mini-warn', '钩子拦截'));
         } else if (isErr) {
           top.appendChild(el('span', 'mini-tag mini-danger', st.exitCode !== null ? ('exit ' + st.exitCode) : 'failed'));
         } else {
           top.appendChild(el('span', 'assertion-badge pass', 'OK'));
         }
         if (st.isSkillActivation) {
-          top.appendChild(el('span', 'mini-tag mini-info', '显式技能激活: ' + (st.skillHint || 'SKILL.md')));
+          top.appendChild(el('span', 'mini-tag mini-info', '读取技能: ' + (st.skillHint || 'SKILL.md')));
         }
         item.appendChild(top);
         item.appendChild(el('div', 'tool-cmd', st.commandOrTarget));
@@ -2310,7 +3086,6 @@ const REPORT_JS = `(function () {
     pTimeline.appendChild(tList);
     panelsWrap.appendChild(pTimeline);
 
-    // Panel 3: Full git diff
     var pDiff = el('div', 'drawer-panel');
     pDiff.setAttribute('data-panel', 'diff');
     var pDiffHead = el('div', 'drawer-panel-head');
@@ -2321,7 +3096,7 @@ const REPORT_JS = `(function () {
       copyBtn.addEventListener('click', function () {
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(trace.gitDiff).then(function () {
-            copyBtn.textContent = '已复制 ✓';
+            copyBtn.textContent = '已复制';
             setTimeout(function () { copyBtn.textContent = '复制 Diff'; }, 1600);
           });
         }
@@ -2332,7 +3107,6 @@ const REPORT_JS = `(function () {
     pDiff.appendChild(buildDiffViewer(trace ? trace.gitDiff : ''));
     panelsWrap.appendChild(pDiff);
 
-    // Panel 4: Final Output
     var pOut = el('div', 'drawer-panel');
     pOut.setAttribute('data-panel', 'output');
     var pOutHead = el('div', 'drawer-panel-head');
@@ -2343,13 +3117,12 @@ const REPORT_JS = `(function () {
     panelsWrap.appendChild(pOut);
 
     drawerEl.appendChild(panelsWrap);
-    applyTabVisibility(activeTab);
+    applyDrawerTab(activeDrawerTab);
   }
 
-  // Matrix cell clicks
   var matrixButtons = document.querySelectorAll('.matrix-cell-btn[data-cell-key]');
-  for (var i = 0; i < matrixButtons.length; i += 1) {
-    matrixButtons[i].addEventListener('click', function (ev) {
+  for (var mi = 0; mi < matrixButtons.length; mi += 1) {
+    matrixButtons[mi].addEventListener('click', function (ev) {
       var k = ev.currentTarget.getAttribute('data-cell-key');
       if (k) {
         renderDrawer(k, 0);
@@ -2360,12 +3133,12 @@ const REPORT_JS = `(function () {
     });
   }
 
-  // Issue -> Matrix jump buttons
   var jumpButtons = document.querySelectorAll('[data-jump-cell]');
   for (var j = 0; j < jumpButtons.length; j += 1) {
     jumpButtons[j].addEventListener('click', function (ev) {
       var k = ev.currentTarget.getAttribute('data-jump-cell');
       if (k && payload.cells && payload.cells[k]) {
+        activateTab('tab-panel-details', false);
         renderDrawer(k, 0);
         var matSec = document.getElementById('section-matrix');
         if (matSec && matSec.scrollIntoView) {
@@ -2375,39 +3148,48 @@ const REPORT_JS = `(function () {
     });
   }
 
-  // Initial render
   if (activeKey && payload.cells && payload.cells[activeKey]) {
     renderDrawer(activeKey, 0);
   }
 
-  // Gallery Lightbox
+  // 5. Native <dialog> Lightbox shared across Comparisons & Gallery
   var lightbox = document.getElementById('ap-lightbox');
   var lbImg = document.getElementById('ap-lightbox-img');
   var lbMeta = document.getElementById('ap-lightbox-meta');
   var lbCaption = document.getElementById('ap-lightbox-caption');
   var lbPrev = document.getElementById('ap-lightbox-prev');
   var lbNext = document.getElementById('ap-lightbox-next');
-  var lbImages = document.querySelectorAll('.gallery-img[data-lightbox-index]');
+  var lbClose = document.getElementById('ap-lightbox-close');
   var lbIndex = 0;
 
   function openLightbox(index) {
-    if (!lightbox || !lbImg || !payload.screenshots || payload.screenshots.length === 0) return;
-    lbIndex = (index + payload.screenshots.length) % payload.screenshots.length;
-    var item = payload.screenshots[lbIndex];
-    var srcImg = document.querySelector('.gallery-img[data-lightbox-index="' + lbIndex + '"]');
-    lbImg.src = srcImg ? srcImg.getAttribute('src') : '';
+    var items = payload.lightboxItems || [];
+    if (!lightbox || !lbImg || items.length === 0) return;
+    lbIndex = (index + items.length) % items.length;
+    var item = items[lbIndex];
+    var srcEl = document.querySelector('img[data-lightbox-src-index="' + lbIndex + '"]');
+    lbImg.src = srcEl ? srcEl.getAttribute('src') : '';
     lbImg.alt = item.title || '';
     if (lbMeta) {
-      lbMeta.textContent = (item.tag ? '[' + item.tag + '] ' : '') + item.title + ' (' + (lbIndex + 1) + '/' + payload.screenshots.length + ')';
+      lbMeta.textContent = (item.tag ? '[' + item.tag + '] ' : '') + item.title + ' (' + (lbIndex + 1) + '/' + items.length + ')';
     }
     if (lbCaption) {
       lbCaption.textContent = item.caption || '';
     }
-    lightbox.hidden = false;
+    if (typeof lightbox.showModal === 'function') {
+      if (!lightbox.open) lightbox.showModal();
+    } else {
+      lightbox.setAttribute('open', 'open');
+    }
   }
 
   function closeLightbox() {
-    if (lightbox) lightbox.hidden = true;
+    if (!lightbox) return;
+    if (typeof lightbox.close === 'function' && lightbox.open) {
+      lightbox.close();
+    } else {
+      lightbox.removeAttribute('open');
+    }
   }
 
   var zoomTriggers = document.querySelectorAll('.zoom-trigger[data-lightbox-index]');
@@ -2418,34 +3200,39 @@ const REPORT_JS = `(function () {
     });
   }
 
-  var closeEls = document.querySelectorAll('[data-lightbox-close="true"]');
-  for (var c = 0; c < closeEls.length; c += 1) {
-    closeEls[c].addEventListener('click', closeLightbox);
-  }
+  if (lbClose) lbClose.addEventListener('click', closeLightbox);
   if (lbPrev) lbPrev.addEventListener('click', function () { openLightbox(lbIndex - 1); });
   if (lbNext) lbNext.addEventListener('click', function () { openLightbox(lbIndex + 1); });
+  if (lightbox) {
+    lightbox.addEventListener('click', function (ev) {
+      if (ev.target === lightbox) closeLightbox();
+    });
+  }
   document.addEventListener('keydown', function (ev) {
-    if (!lightbox || lightbox.hidden) return;
-    if (ev.key === 'Escape') closeLightbox();
+    if (!lightbox || !lightbox.open) return;
     if (ev.key === 'ArrowLeft') openLightbox(lbIndex - 1);
     if (ev.key === 'ArrowRight') openLightbox(lbIndex + 1);
   });
 })();`;
 
 /**
- * Generates a self-contained, zero-CDN, modern light-theme HTML verification evidence report.
- * - Strict HTML escaping & safe JSON script embedding (XSS-safe)
- * - Full outbound DLP redaction via `@agentport/core` `redactOutbound`
- * - Interactive matrix drawer & optional inline base64 screenshot lightbox
+ * Generates a self-contained, zero-CDN, CNB-style readable multi-tab HTML acceptance & decision report.
+ * - Tab 0: Plain-language summary, <=4 headline cards, embedded walkthrough videos, side-by-side red/green
+ *   visual comparisons, numbered pending decisions, issues table, coverage/deferred/autonomous logs.
+ * - Tab 1: Chapter 0 visual concepts with crisp inline SVGs (4-layer evidence pyramid + 3-piece toolkit).
+ * - Tab 2: Technical details (verified ledger, interactive 20-cell eval table, trace drawer, colored diff, files).
+ * - Strict HTML/JSON XSS escaping, native <dialog> lightbox, and full Layer 4 outbound DLP scrubbing.
  */
 export function generateEvidenceReportHtml(input: EvidenceReportInput): string {
   const run = input.run;
   const generatedAt =
     input.generatedAt ?? run?.finishedAt ?? new Date().toISOString();
-  const title = input.title ?? 'AgentPort 可视化验收证据报告';
+  const title = input.title ?? 'AgentPort 可视化验收与决策报告';
   const subtitle =
     input.subtitle ??
-    '问题清单、已验证达标硬证据、双端真机实测矩阵与全量轨迹/断言/Diff 可核验交付件';
+    (input.environmentSummary
+      ? `${input.environmentSummary} · 更新时间 ${generatedAt}`
+      : `更新时间 ${generatedAt}`);
 
   const explicitIssues = input.issues ?? [];
   const shouldAutoDiagnose =
@@ -2460,15 +3247,16 @@ export function generateEvidenceReportHtml(input: EvidenceReportInput): string {
         : [];
 
   const verifications = input.verifications ?? [];
-  const kpiCards =
+  const summaryBox =
+    input.summaryBox ?? buildDefaultSummaryBox(run, issues, verifications);
+  const headlineCards =
     input.kpiCards && input.kpiCards.length > 0
-      ? input.kpiCards
-      : buildDefaultKpiCards(run, issues, verifications);
+      ? input.kpiCards.slice(0, 4)
+      : buildDefaultHeadlineCards(run, issues, verifications);
 
   const serializedCells = run ? serializeRunCells(run) : {};
   const availableCellKeys = new Set(Object.keys(serializedCells));
 
-  // Choose default selected cell: prefer first failing cell if any, else first cell
   let defaultKey: string | null = null;
   if (run && run.cells.length > 0) {
     const firstFail = run.cells.find((c) => c.passRate < 0.5);
@@ -2476,51 +3264,207 @@ export function generateEvidenceReportHtml(input: EvidenceReportInput): string {
     defaultKey = cellKey(chosen.caseId, chosen.target, chosen.variant);
   }
 
-  // Validate inline screenshots and protect base64 payloads from outbound regex corruption
-  const imagePlaceholders: Array<{ token: string; dataUri: string }> = [];
+  const usedIds = new Set<string>([
+    'tab-btn-overview',
+    'tab-btn-concepts',
+    'tab-btn-details',
+    'tab-panel-overview',
+    'tab-panel-concepts',
+    'tab-panel-details',
+    'section-videos',
+    'section-comparisons',
+    'section-decisions',
+    'section-issues',
+    'section-coverage',
+    'section-deferred',
+    'section-auto-decisions',
+    'section-verified',
+    'section-matrix',
+    'section-gallery',
+    'section-files',
+    'ap-trace-drawer',
+    'ap-lightbox',
+    'ap-lightbox-img',
+    'ap-lightbox-meta',
+    'ap-lightbox-caption',
+    'ap-lightbox-prev',
+    'ap-lightbox-next',
+    'ap-lightbox-close',
+    'ap-report-data',
+    'ap-pyr-1',
+    'ap-pyr-2',
+    'ap-pyr-3',
+    'ap-pyr-4',
+    'ap-pyr-detail',
+    'ap-pyr-badge',
+    'ap-pyr-title',
+    'ap-pyr-proves',
+    'ap-pyr-cannot',
+    'ap-pyr-example',
+  ]);
+
+  // Protected media placeholders (skip outbound regex corruption on binary base64 payloads)
+  const mediaPlaceholders: Array<{ token: string; value: string }> = [];
+  const lightboxEntries: LightboxEntry[] = [];
+
+  const registerLightboxImage = (params: {
+    idHint: string;
+    title: string;
+    caption: string;
+    tag: string;
+    dataUri: string;
+  }): LightboxEntry => {
+    const idx = lightboxEntries.length;
+    const token = `__AGENTPORT_INLINE_MEDIA_TOKEN_${mediaPlaceholders.length}__`;
+    mediaPlaceholders.push({ token, value: params.dataUri });
+    const entry: LightboxEntry = {
+      index: idx,
+      id: makeUniqueId(params.idHint, usedIds),
+      title: params.title,
+      caption: params.caption,
+      tag: params.tag,
+      placeholderToken: token,
+    };
+    lightboxEntries.push(entry);
+    return entry;
+  };
+
+  // Prepare embedded videos
+  const preparedVideos: Array<{
+    id: string;
+    title: string;
+    subtitle: string;
+    srcAttr: string;
+    durationLabel: string;
+    specsLabel: string;
+    caption: string;
+    chapters: EvidenceVideoChapter[];
+  }> = [];
+
+  for (const [idx, v] of (input.videos ?? []).entries()) {
+    const safeSrc = sanitizeSafeVideoSrc(v.src);
+    if (!safeSrc) continue;
+    let srcAttr = safeSrc.value;
+    if (safeSrc.kind === 'data-uri') {
+      const token = `__AGENTPORT_INLINE_MEDIA_TOKEN_${mediaPlaceholders.length}__`;
+      mediaPlaceholders.push({ token, value: safeSrc.value });
+      srcAttr = token;
+    }
+    preparedVideos.push({
+      id: makeUniqueId(v.id || `video-${idx + 1}`, usedIds),
+      title: v.title,
+      subtitle: v.subtitle ?? '',
+      srcAttr,
+      durationLabel: v.durationLabel ?? '',
+      specsLabel: v.specsLabel ?? '',
+      caption: v.caption ?? '',
+      chapters: v.chapters ?? [],
+    });
+  }
+
+  // Prepare side-by-side red/green comparison pairs
+  const preparedComparisons: Array<{
+    id: string;
+    title: string;
+    summary: string;
+    before: { label: string; caption: string; lightbox: LightboxEntry };
+    after: { label: string; caption: string; lightbox: LightboxEntry };
+  }> = [];
+
+  for (const [idx, pair] of (input.comparisons ?? []).entries()) {
+    const beforeUri = pair.before.dataUri?.trim();
+    const afterUri = pair.after.dataUri?.trim();
+    if (
+      !beforeUri ||
+      !afterUri ||
+      !VALID_IMAGE_DATA_URI_RE.test(beforeUri) ||
+      !VALID_IMAGE_DATA_URI_RE.test(afterUri)
+    ) {
+      continue;
+    }
+    const pairId = makeUniqueId(pair.id || `cmp-${idx + 1}`, usedIds);
+    const beforeLb = registerLightboxImage({
+      idHint: `${pairId}-before`,
+      title: `${pair.title}（${pair.before.label}）`,
+      caption: pair.before.caption,
+      tag: pair.before.label,
+      dataUri: beforeUri,
+    });
+    const afterLb = registerLightboxImage({
+      idHint: `${pairId}-after`,
+      title: `${pair.title}（${pair.after.label}）`,
+      caption: pair.after.caption,
+      tag: pair.after.label,
+      dataUri: afterUri,
+    });
+    preparedComparisons.push({
+      id: pairId,
+      title: pair.title,
+      summary: pair.summary ?? '',
+      before: {
+        label: pair.before.label,
+        caption: pair.before.caption,
+        lightbox: beforeLb,
+      },
+      after: {
+        label: pair.after.label,
+        caption: pair.after.caption,
+        lightbox: afterLb,
+      },
+    });
+  }
+
+  // Prepare optional extra gallery screenshots (Tab 2)
   const preparedScreenshots: Array<{
     id: string;
     title: string;
     caption: string;
     tag: string;
     tagTone: 'before' | 'after' | 'pass' | 'info';
-    placeholderToken: string;
+    lightbox: LightboxEntry;
   }> = [];
 
   for (const [idx, shot] of (input.screenshots ?? []).entries()) {
     const uri = shot.dataUri?.trim();
     if (!uri || !VALID_IMAGE_DATA_URI_RE.test(uri)) continue;
-    const token = `__AGENTPORT_INLINE_IMG_TOKEN_${idx}__`;
-    imagePlaceholders.push({ token, dataUri: uri });
+    const shotId = makeUniqueId(shot.id || `shot-${idx + 1}`, usedIds);
+    const lb = registerLightboxImage({
+      idHint: `${shotId}-img`,
+      title: shot.title,
+      caption: shot.caption ?? '',
+      tag: shot.tag ?? '',
+      dataUri: uri,
+    });
     preparedScreenshots.push({
-      id: shot.id || `shot-${idx + 1}`,
+      id: shotId,
       title: shot.title,
       caption: shot.caption ?? '',
       tag: shot.tag ?? '',
       tagTone: shot.tagTone ?? 'info',
-      placeholderToken: token,
+      lightbox: lb,
     });
   }
 
-  const headerMetaChips: Array<{ label: string; value: string }> = [
+  // Technical metadata chips tucked in Tab 2
+  const detailMetaChips: Array<{ label: string; value: string }> = [
     { label: '生成时间', value: generatedAt },
   ];
   if (input.environmentSummary) {
-    headerMetaChips.push({ label: '实测环境', value: input.environmentSummary });
+    detailMetaChips.push({ label: '运行环境', value: input.environmentSummary });
   }
   if (run) {
-    headerMetaChips.push({ label: 'Run ID', value: run.runId });
+    detailMetaChips.push({ label: 'Run ID', value: run.runId });
   }
   for (const [k, v] of Object.entries(input.metadata ?? {})) {
-    headerMetaChips.push({ label: k, value: v });
+    detailMetaChips.push({ label: k, value: v });
   }
 
-  const kpiHtml = kpiCards
+  const headlineHtml = headlineCards
     .map(
-      (card) => `<div class="kpi-card kpi-tone-${escapeHtml(card.tone ?? 'neutral')}">
-        <div class="kpi-label">${escapeHtml(card.label)}</div>
-        <div class="kpi-value">${escapeHtml(card.value)}</div>
-        ${card.subtext ? `<div class="kpi-sub">${escapeHtml(card.subtext)}</div>` : ''}
+      (card) => `<div class="headline-card tone-${escapeHtml(card.tone ?? 'neutral')}">
+        <div class="headline-value tabular">${escapeHtml(card.value)}</div>
+        <div class="headline-label">${escapeHtml(card.label)}</div>
+        ${card.subtext ? `<div class="headline-sub">${escapeHtml(card.subtext)}</div>` : ''}
       </div>`,
     )
     .join('\n');
@@ -2528,24 +3472,16 @@ export function generateEvidenceReportHtml(input: EvidenceReportInput): string {
   const scriptPayload = {
     cells: serializedCells,
     defaultKey,
-    screenshots: preparedScreenshots.map((s) => ({
-      id: s.id,
-      title: s.title,
-      caption: s.caption,
-      tag: s.tag,
+    lightboxItems: lightboxEntries.map((item) => ({
+      id: item.id,
+      title: item.title,
+      caption: item.caption,
+      tag: item.tag,
     })),
   };
 
-  const navLinks: string[] = [
-    `<a href="#section-issues">1. 暴露问题 (${issues.length})</a>`,
-    `<a href="#section-verified">2. 已验证达标 (${verifications.length})</a>`,
-  ];
-  if (run && run.cells.length > 0) {
-    navLinks.push(`<a href="#section-matrix">3. 实测矩阵与轨迹 (${run.cells.length})</a>`);
-  }
-  if (preparedScreenshots.length > 0) {
-    navLinks.push(`<a href="#section-gallery">4. 视觉证据 (${preparedScreenshots.length})</a>`);
-  }
+  const conceptTabLabel =
+    input.conceptTab?.tabLabel ?? '第 0 章 基础概念（多图少字）';
 
   const rawHtml = `<!doctype html>
 <html lang="zh-CN">
@@ -2558,44 +3494,86 @@ ${REPORT_CSS}
   </style>
 </head>
 <body>
-  <nav class="top-nav">
-    <div class="top-nav-inner">
-      <div class="brand-mark"><span class="brand-dot"></span><span>AgentPort 可视化验收证据报告</span></div>
-      <div class="nav-links">${navLinks.join('')}</div>
-    </div>
-  </nav>
-
   <main class="page-shell">
-    <header class="hero-card">
-      <div class="hero-kicker">AGENTPORT VERIFICATION EVIDENCE REPORT · ZERO-CDN SELF-CONTAINED</div>
+    <header class="page-header">
       <h1>${escapeHtml(title)}</h1>
-      <p class="hero-subtitle">${escapeHtml(subtitle)}</p>
-      <div class="hero-meta-row">
-        ${headerMetaChips
+      <p class="page-subtitle">${escapeHtml(subtitle)}</p>
+    </header>
+
+    <nav class="tab-bar" role="tablist" aria-label="报告视图切换">
+      <button type="button" class="tab-btn" role="tab" id="tab-btn-overview" aria-controls="tab-panel-overview" aria-selected="true">一眼看懂：结果、视频与待决</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-btn-concepts" aria-controls="tab-panel-concepts" aria-selected="false">${escapeHtml(conceptTabLabel)}</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-btn-details" aria-controls="tab-panel-details" aria-selected="false">技术明细（原始运行、轨迹与代码）</button>
+    </nav>
+
+    <div role="tabpanel" id="tab-panel-overview" aria-labelledby="tab-btn-overview" class="tab-panel">
+      <div class="summary-callout tone-${escapeHtml(summaryBox.tone ?? 'info')}">
+        <strong>${escapeHtml(summaryBox.lead || '一句话结论')}：</strong>${escapeHtml(summaryBox.text)}
+      </div>
+
+      <section class="headline-grid" aria-label="核心摘要数字">
+        ${headlineHtml}
+      </section>
+
+      ${renderVideoSection(preparedVideos)}
+
+      ${renderComparisonsSection(preparedComparisons)}
+
+      ${renderPendingDecisionsSection(input.pendingDecisions ?? [], usedIds)}
+
+      ${renderIssuesSection(issues, availableCellKeys, usedIds)}
+
+      ${renderCoverageSection(input.coverageBoundaries ?? [])}
+
+      ${renderDeferredSection(input.deferredItems ?? [])}
+
+      ${renderAutonomousDecisionsSection(input.autonomousDecisions ?? [])}
+    </div>
+
+    <div role="tabpanel" id="tab-panel-concepts" aria-labelledby="tab-btn-concepts" class="tab-panel" hidden>
+      ${renderConceptsTab(input.conceptTab)}
+    </div>
+
+    <div role="tabpanel" id="tab-panel-details" aria-labelledby="tab-btn-details" class="tab-panel" hidden>
+      <div class="meta-strip">
+        ${detailMetaChips
           .map(
             (chip) =>
               `<span class="meta-chip"><strong>${escapeHtml(chip.label)}：</strong><span class="mono tabular">${escapeHtml(chip.value)}</span></span>`,
           )
           .join('')}
       </div>
-    </header>
 
-    <section class="kpi-grid" aria-label="核心验收指标">
-      ${kpiHtml}
-    </section>
+      ${renderVerificationsSection(verifications, usedIds)}
 
-    ${renderIssuesSection(issues, availableCellKeys)}
+      ${renderMatrixSection(run, defaultKey)}
 
-    ${renderVerificationsSection(verifications)}
+      ${renderGallerySection(preparedScreenshots)}
 
-    ${renderMatrixSection(run, defaultKey)}
-
-    ${renderGallerySection(preparedScreenshots)}
+      ${renderChangedFilesSection(input.changedFiles ?? [])}
+    </div>
 
     <footer class="report-footer">
-      由 AgentPort 开源可视化验收证据报告生成器产出 · 单文件零外部依赖 · 已通过出站 DLP 脱敏门禁
+      单文件离线 HTML，下载后浏览器直接打开，无需外网。已通过出站隐私脱敏检查。
     </footer>
   </main>
+
+  <dialog id="ap-lightbox" class="lightbox-dialog" aria-label="截图放大预览">
+    <div class="lightbox-shell">
+      <div class="lightbox-toolbar">
+        <div id="ap-lightbox-meta" class="lightbox-meta"></div>
+        <div class="lightbox-controls">
+          <button type="button" id="ap-lightbox-prev" class="btn-outline">← 上一张</button>
+          <button type="button" id="ap-lightbox-next" class="btn-outline">下一张 →</button>
+          <button type="button" id="ap-lightbox-close" class="btn-outline">关闭 (ESC)</button>
+        </div>
+      </div>
+      <div class="lightbox-body">
+        <img id="ap-lightbox-img" src="" alt="" />
+      </div>
+      <div id="ap-lightbox-caption" class="lightbox-caption"></div>
+    </div>
+  </dialog>
 
   <script id="ap-report-data" type="application/json">${escapeJsonForScriptTag(scriptPayload)}</script>
   <script>
@@ -2608,10 +3586,10 @@ ${REPORT_JS}
   // Apply mandatory Layer 4 outbound DLP scrubbing over the full text/HTML/JSON document
   const scrubbed = redactOutbound(rawHtml, input.dlpOptions).redactedText;
 
-  // Restore validated inline base64 screenshot data URIs without running secret regexes on PNG binary base64
+  // Restore validated inline base64 media payloads without running secret regexes on binary data
   let finalHtml = scrubbed;
-  for (const img of imagePlaceholders) {
-    finalHtml = finalHtml.split(img.token).join(img.dataUri);
+  for (const media of mediaPlaceholders) {
+    finalHtml = finalHtml.split(media.token).join(media.value);
   }
 
   return finalHtml;

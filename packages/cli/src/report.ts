@@ -6,10 +6,20 @@ import {
   diagnoseEvalRunIssues,
   extractEvalRunSummary,
   generateEvidenceReportHtml,
+  type EvidenceAutonomousDecision,
+  type EvidenceChangedFile,
+  type EvidenceComparisonPair,
+  type EvidenceComparisonSide,
+  type EvidenceConceptTab,
+  type EvidenceCoverageItem,
+  type EvidenceDeferredItem,
   type EvidenceIssue,
   type EvidenceKpiCard,
+  type EvidencePendingDecision,
   type EvidenceScreenshot,
+  type EvidenceSummaryBox,
   type EvidenceVerificationItem,
+  type EvidenceVideo,
 } from '@agentport/eval';
 
 export interface ReportMetaFile {
@@ -17,12 +27,21 @@ export interface ReportMetaFile {
   subtitle?: string;
   generatedAt?: string;
   environmentSummary?: string;
+  summaryBox?: EvidenceSummaryBox;
   metadata?: Record<string, string>;
   kpiCards?: EvidenceKpiCard[];
+  videos?: EvidenceVideo[];
+  comparisons?: EvidenceComparisonPair[];
+  pendingDecisions?: EvidencePendingDecision[];
   issues?: EvidenceIssue[];
   autoDiagnose?: boolean;
+  coverageBoundaries?: EvidenceCoverageItem[];
+  deferredItems?: EvidenceDeferredItem[];
+  autonomousDecisions?: EvidenceAutonomousDecision[];
+  conceptTab?: EvidenceConceptTab;
   verifications?: EvidenceVerificationItem[];
   screenshots?: EvidenceScreenshot[];
+  changedFiles?: EvidenceChangedFile[];
 }
 
 export interface RunReportOptions {
@@ -52,6 +71,7 @@ const IMAGE_MIME_BY_EXT: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
 };
 
 async function fileExists(filePath: string): Promise<boolean> {
@@ -62,6 +82,27 @@ async function fileExists(filePath: string): Promise<boolean> {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
     throw err;
   }
+}
+
+async function resolveImageDataUri(
+  dataUri: string | undefined,
+  filePath: string | undefined,
+  baseDir: string,
+): Promise<string | null> {
+  if (dataUri && dataUri.startsWith('data:image/')) {
+    return dataUri;
+  }
+  if (!filePath) return null;
+  const absImg = path.isAbsolute(filePath)
+    ? filePath
+    : path.resolve(baseDir, filePath);
+  const ext = path.extname(absImg).toLowerCase();
+  const mime = IMAGE_MIME_BY_EXT[ext];
+  if (!mime || !(await fileExists(absImg))) {
+    return null;
+  }
+  const bytes = await fs.readFile(absImg);
+  return `data:${mime};base64,${bytes.toString('base64')}`;
 }
 
 async function resolveScreenshots(
@@ -81,44 +122,80 @@ async function resolveScreenshots(
   let skipped = 0;
 
   for (const shot of rawShots) {
-    if (shot.dataUri && shot.dataUri.startsWith('data:image/')) {
-      resolved.push({
-        id: shot.id,
-        title: shot.title,
-        caption: shot.caption,
-        tag: shot.tag,
-        tagTone: shot.tagTone,
-        dataUri: shot.dataUri,
-      });
-      embedded += 1;
+    const dataUri = await resolveImageDataUri(
+      shot.dataUri,
+      shot.filePath,
+      baseDir,
+    );
+    if (!dataUri) {
+      skipped += 1;
+      continue;
+    }
+    resolved.push({
+      id: shot.id,
+      title: shot.title,
+      caption: shot.caption,
+      tag: shot.tag,
+      tagTone: shot.tagTone,
+      dataUri,
+    });
+    embedded += 1;
+  }
+
+  return { resolved, embedded, skipped };
+}
+
+async function resolveComparisons(
+  rawPairs: EvidenceComparisonPair[] | undefined,
+  baseDir: string,
+): Promise<{
+  resolved: EvidenceComparisonPair[];
+  embedded: number;
+  skipped: number;
+}> {
+  if (!rawPairs || rawPairs.length === 0) {
+    return { resolved: [], embedded: 0, skipped: 0 };
+  }
+
+  const resolved: EvidenceComparisonPair[] = [];
+  let embedded = 0;
+  let skipped = 0;
+
+  for (const pair of rawPairs) {
+    const beforeUri = await resolveImageDataUri(
+      pair.before.dataUri,
+      pair.before.filePath,
+      baseDir,
+    );
+    const afterUri = await resolveImageDataUri(
+      pair.after.dataUri,
+      pair.after.filePath,
+      baseDir,
+    );
+
+    if (!beforeUri || !afterUri) {
+      skipped += (beforeUri ? 0 : 1) + (afterUri ? 0 : 1);
       continue;
     }
 
-    if (shot.filePath) {
-      const absImg = path.isAbsolute(shot.filePath)
-        ? shot.filePath
-        : path.resolve(baseDir, shot.filePath);
-      const ext = path.extname(absImg).toLowerCase();
-      const mime = IMAGE_MIME_BY_EXT[ext];
-      if (!mime || !(await fileExists(absImg))) {
-        skipped += 1;
-        continue;
-      }
-      const bytes = await fs.readFile(absImg);
-      const dataUri = `data:${mime};base64,${bytes.toString('base64')}`;
-      resolved.push({
-        id: shot.id,
-        title: shot.title,
-        caption: shot.caption,
-        tag: shot.tag,
-        tagTone: shot.tagTone,
-        dataUri,
-      });
-      embedded += 1;
-      continue;
-    }
-
-    skipped += 1;
+    const before: EvidenceComparisonSide = {
+      label: pair.before.label,
+      caption: pair.before.caption,
+      dataUri: beforeUri,
+    };
+    const after: EvidenceComparisonSide = {
+      label: pair.after.label,
+      caption: pair.after.caption,
+      dataUri: afterUri,
+    };
+    resolved.push({
+      id: pair.id,
+      title: pair.title,
+      summary: pair.summary,
+      before,
+      after,
+    });
+    embedded += 2;
   }
 
   return { resolved, embedded, skipped };
@@ -154,23 +231,30 @@ export async function runReport(
     meta = JSON.parse(rawMetaText) as ReportMetaFile;
   }
 
-  const { resolved: screenshots, embedded, skipped } = await resolveScreenshots(
-    meta.screenshots,
-    metaBaseDir,
-  );
+  const shotRes = await resolveScreenshots(meta.screenshots, metaBaseDir);
+  const cmpRes = await resolveComparisons(meta.comparisons, metaBaseDir);
 
   const html = generateEvidenceReportHtml({
     title: options.title ?? meta.title,
     subtitle: options.subtitle ?? meta.subtitle,
     generatedAt: meta.generatedAt,
     environmentSummary: meta.environmentSummary,
+    summaryBox: meta.summaryBox,
     metadata: meta.metadata,
     kpiCards: meta.kpiCards,
+    videos: meta.videos,
+    comparisons: cmpRes.resolved,
+    pendingDecisions: meta.pendingDecisions,
     run: runSummary,
     issues: meta.issues,
     autoDiagnose: meta.autoDiagnose,
+    coverageBoundaries: meta.coverageBoundaries,
+    deferredItems: meta.deferredItems,
+    autonomousDecisions: meta.autonomousDecisions,
+    conceptTab: meta.conceptTab,
     verifications: meta.verifications,
-    screenshots,
+    screenshots: shotRes.resolved,
+    changedFiles: meta.changedFiles,
     dlpOptions: {
       homeDir: os.homedir(),
       ...options.dlpOptions,
@@ -200,7 +284,7 @@ export async function runReport(
     cellCount: runSummary.cells.length,
     issueCount,
     verificationCount: meta.verifications?.length ?? 0,
-    embeddedScreenshots: embedded,
-    skippedScreenshots: skipped,
+    embeddedScreenshots: shotRes.embedded + cmpRes.embedded,
+    skippedScreenshots: shotRes.skipped + cmpRes.skipped,
   };
 }

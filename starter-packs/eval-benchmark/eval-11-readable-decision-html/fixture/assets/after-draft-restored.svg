@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+  <rect width="640" height="360" rx="12" fill="#f0fff4" stroke="#2f855a" stroke-width="3"/>
+  <rect x="0" y="0" width="640" height="44" rx="10" fill="#c6f6d5"/>
+  <circle cx="24" cy="22" r="6" fill="#38a169"/>
+  <circle cx="44" cy="22" r="6" fill="#68d391"/>
+  <circle cx="64" cy="22" r="6" fill="#9ae6b4"/>
+  <text x="90" y="27" font-family="sans-serif" font-size="14" font-weight="700" fill="#22543d">AFTER: Reloaded Page (Draft Restored)</text>
+  <rect x="24" y="64" width="592" height="156" rx="8" fill="#ffffff" stroke="#9ae6b4" stroke-width="1.5"/>
+  <text x="42" y="96" font-family="sans-serif" font-size="14" fill="#4a5568">Chat History</text>
+  <rect x="42" y="112" width="380" height="32" rx="6" fill="#edf2f7"/>
+  <text x="54" y="133" font-family="sans-serif" font-size="13" fill="#2d3748">User: Please check the latest deployment checklist.</text>
+  <rect x="42" y="158" width="460" height="42" rx="6" fill="#f0fff4" stroke="#48bb78"/>
+  <text x="56" y="184" font-family="sans-serif" font-size="13" font-weight="700" fill="#276749">F5 Reload Triggered: Restored from local storage (250ms debounce)</text>
+  <rect x="24" y="238" width="592" height="96" rx="8" fill="#ffffff" stroke="#2f855a" stroke-width="2"/>
+  <text x="42" y="268" font-family="sans-serif" font-size="14" font-weight="600" fill="#1a202c">Draft text preserved: Please include rollback steps before release...</text>
+  <rect x="478" y="286" width="120" height="32" rx="6" fill="#2f855a"/>
+  <text x="538" y="307" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="600" fill="#ffffff">Send</text>
+</svg>

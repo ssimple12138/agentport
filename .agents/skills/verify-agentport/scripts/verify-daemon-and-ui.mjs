@@ -388,7 +388,7 @@ async function main() {
     assert(casesRes.status === 200, `/api/eval/cases expected 200, got ${casesRes.status}`);
     const casesJson = JSON.parse(casesRes.body);
     const caseIds = (casesJson.cases ?? []).map((c) => c.id).sort();
-    assert(caseIds.length === 5, `Expected 5 benchmark cases, got ${caseIds.length}`);
+    assert(caseIds.length === 7, `Expected 7 benchmark cases, got ${caseIds.length}`);
 
     const runsRes = await httpRequest({ port: boundPort, reqPath: '/api/eval/runs', headers: authHeaders });
     assert(runsRes.status === 200, `/api/eval/runs expected 200, got ${runsRes.status}`);

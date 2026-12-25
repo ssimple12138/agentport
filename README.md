@@ -142,7 +142,7 @@ agentport/
 │   └── cli/           # Unified CLI entrypoint (preflight, scan, ingest, init, sync, rollback, dlp-check, eval, ui)
 └── starter-packs/
     ├── l1-habits-template/  # Sanitized open-source L1 CAP starter profile
-    └── eval-benchmark/      # 5 sanitized cross-agent benchmark sandboxes (eval-01/02/03/08/09)
+    └── eval-benchmark/      # 7 sanitized cross-agent benchmark sandboxes (eval-01/02/03/08/09/11/12)
 ```
 
 ---
