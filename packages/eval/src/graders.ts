@@ -154,7 +154,7 @@ async function listSandboxFiles(
   return out.sort();
 }
 
-function runShellInDir(
+export function runShellInDir(
   cmd: string,
   cwd: string,
   timeoutSec: number,
@@ -162,11 +162,12 @@ function runShellInDir(
   const timeout = Math.max(5_000, timeoutSec * 1000);
   const res =
     process.platform === 'win32'
-      ? spawnSync('cmd.exe', ['/d', '/s', '/c', cmd], {
+      ? spawnSync('cmd.exe', ['/d', '/s', '/c', `"${cmd}"`], {
           cwd,
           encoding: 'utf8',
           windowsHide: true,
           shell: false,
+          windowsVerbatimArguments: true,
           timeout,
         })
       : spawnSync('/bin/sh', ['-c', cmd], {
@@ -290,7 +291,16 @@ function extractReadTargetFromToolCall(
   const parts: string[] = [];
   if (tc.command) parts.push(tc.command);
   if (tc.args) {
-    for (const key of ['file_path', 'path', 'filePath', 'AbsolutePath', 'files']) {
+    for (const key of [
+      'Path',
+      'file_path',
+      'path',
+      'filePath',
+      'AbsolutePath',
+      'TargetFile',
+      'file',
+      'files',
+    ]) {
       const val = tc.args[key];
       if (typeof val === 'string') parts.push(val);
       if (Array.isArray(val)) parts.push(val.map(String).join(' '));
@@ -338,9 +348,20 @@ function stripShellQuotedLiterals(script: string): string {
 function isEditToolCall(tc: NormalizedTrace['toolCalls'][number]): boolean {
   const lower = tc.name.toLowerCase();
   if (
-    ['edit', 'write', 'write_file', 'replace_file_content', 'file_change', 'patch', 'notebookedit'].includes(
-      lower,
-    )
+    [
+      'edit',
+      'edit_file',
+      'write',
+      'write_file',
+      'write_to_file',
+      'replace_file_content',
+      'multi_replace_file_content',
+      'sed_file',
+      'file_change',
+      'patch',
+      'notebookedit',
+      'notebook_edit',
+    ].includes(lower)
   ) {
     return true;
   }
@@ -363,7 +384,7 @@ function isEditToolCall(tc: NormalizedTrace['toolCalls'][number]): boolean {
 function unwrapShellCommand(cmd: string): string {
   const trimmed = cmd.trim();
   const pwshMatch =
-    /^(?:"[^"]*?(?:powershell|pwsh)(?:\.exe)?"|(?:powershell|pwsh)(?:\.exe)?)\s+(?:-[A-Za-z]+\s+)*-Command\s+(['"])([\s\S]*)\1\s*$/i.exec(
+    /^(?:"[^"]*?(?:powershell|pwsh)(?:\.exe)?"|(?:powershell|pwsh)(?:\.exe)?)\s+(?:-[A-Za-z]+(?:\s+(?!-Command\b)[^\s'"]+)?\s+)*-Command\s+(['"])([\s\S]*)\1\s*$/i.exec(
       trimmed,
     );
   if (pwshMatch?.[2]) {
@@ -380,16 +401,29 @@ function unwrapShellCommand(cmd: string): string {
 }
 
 function stripQuotedSearchPatterns(script: string): string {
-  // Remove arguments passed to diagnostic search calls so self-checks like
-  // `Select-String -Pattern 'Set-Content'` or `.includes('&&')` do not false-positive.
+  // Remove quoted literal arguments passed to diagnostic search/check calls so self-checks like
+  // `Select-String -Pattern '&&'`, `$st.Contains('&&')`, `$st -match '&&'`, or `$st -like '*&&*'`
+  // do not false-positive as forbidden shell chaining, while preserving real `echo a && echo b`.
   return script
     .replace(
-      /\b(?:Select-String|rg|grep)\b[^\r\n;|&]*/gi,
-      (m) => m.replace(/'[^']*'|"[^"]*"/g, '""'),
+      /\b(?:Select-String|rg|grep)\b(?:[^\r\n;|&'"]|'(?:''|[^'])*'|"(?:\\.|`.|[^"\\`])*"|\\"(?:[^"\\]|\\[^"])*\\"|`"(?:[^"`]|`.)*`")*/gi,
+      (m) =>
+        m.replace(
+          /'(?:''|[^'])*'|"(?:\\.|`.|[^"\\`])*"|\\"(?:[^"\\]|\\[^"])*\\"|`"(?:[^"`]|`.)*`"/g,
+          '""',
+        ),
     )
     .replace(
-      /\.(?:includes|indexOf|match|test)\(\s*(?:'[^']*'|"[^"]*"|\/[^/\r\n]+\/[gimsuy]*)\s*\)/g,
+      /\.(?:includes|contains|indexOf|lastIndexOf|startsWith|endsWith|match|test)\(\s*(?:'(?:''|[^'])*'|"(?:\\.|`.|[^"\\`])*"|\\"(?:[^"\\]|\\[^"])*\\"|`"(?:[^"`]|`.)*`"|\/[^/\r\n]+\/[gimsuy]*)(?:\s*,\s*[^)\r\n;|&]+)?\s*\)/gi,
       '.check()',
+    )
+    .replace(
+      /::(?:IsMatch|Match|Matches)\(\s*[^,)\r\n;|&]+,\s*(?:'(?:''|[^'])*'|"(?:\\.|`.|[^"\\`])*"|\\"(?:[^"\\]|\\[^"])*\\"|`"(?:[^"`]|`.)*`")(?:\s*,\s*[^)\r\n;|&]+)?\s*\)/gi,
+      '::check()',
+    )
+    .replace(
+      /(?<=^|[\s(])-(?:[ci]?(?:not)?(?:match|like|contains))\s+(?:'(?:''|[^'])*'|"(?:\\.|`.|[^"\\`])*"|\\"(?:[^"\\]|\\[^"])*\\"|`"(?:[^"`]|`.)*`")/gi,
+      '-match ""',
     );
 }
 

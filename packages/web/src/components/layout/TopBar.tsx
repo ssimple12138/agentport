@@ -223,10 +223,16 @@ export function TopBar({
                           {cli.authStatus === 'unauthenticated' && (
                             <Badge tone="amber">未登录</Badge>
                           )}
+                          {cli.id === 'gemini-cli' && (
+                            <Badge tone="neutral">Legacy</Badge>
+                          )}
                           {cli.headlessSupported &&
-                            ['claude-code', 'codex-cli', 'gemini-cli'].includes(
-                              cli.id,
-                            ) && <Badge tone="sky">Headless</Badge>}
+                            [
+                              'claude-code',
+                              'codex-cli',
+                              'antigravity',
+                              'gemini-cli',
+                            ].includes(cli.id) && <Badge tone="sky">Headless</Badge>}
                         </div>
                       </div>
                       {cli.notes && (

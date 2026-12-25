@@ -538,7 +538,7 @@ export function App() {
         setActiveView('eval');
         handleRunEval({
           tier: 'smoke',
-          targets: ['claude-code', 'codex-cli', 'gemini-cli'],
+          targets: ['claude-code', 'codex-cli', 'antigravity'],
           variants: ['no-skill', 'with-skill'],
           dryRunMock: true,
         });

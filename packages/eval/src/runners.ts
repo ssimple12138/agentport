@@ -10,6 +10,7 @@ import type {
   TargetId,
 } from '@agentport/core';
 import {
+  parseAgyStreamJson,
   parseClaudeStreamJson,
   parseCodexJsonl,
   parseGeminiStreamJson,
@@ -26,7 +27,7 @@ import {
 export interface ResolvedCliBinary {
   found: boolean;
   executable: string;
-  installSource?: 'env' | 'path' | 'msix-appx' | 'node-bundle';
+  installSource?: 'env' | 'path' | 'msix-appx' | 'node-bundle' | 'local-bin';
   isCmdShim?: boolean;
   /** Direct Node.js script entrypoint (e.g. `@google/gemini-cli/bundle/gemini.js`) invoked via `process.execPath` with `shell: false`. */
   nodeEntrypoint?: string;
@@ -52,6 +53,9 @@ export interface HeadlessRunnerOptions {
   codexBypassHookTrust?: boolean;
   /** Claude CLI options */
   claudeMaxBudgetUsd?: number;
+  /** Antigravity CLI (`agy`) options */
+  agyEffort?: 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  agyModel?: string;
   /**
    * Construct an isolated CLI config home when `variant === 'no-skill'`
    * (strips user global AGENTS.md, skills/, rules/, memories_v2/, plugins, hooks, MCP).
@@ -322,7 +326,70 @@ export function resolveGeminiBinary(): ResolvedCliBinary {
   return {
     found: false,
     executable: 'gemini',
-    notes: 'Gemini CLI not found in AGENTPORT_GEMINI_BIN or PATH.',
+    notes: 'Gemini CLI (Legacy) not found in AGENTPORT_GEMINI_BIN or PATH.',
+  };
+}
+
+/**
+ * Resolves the official Antigravity CLI (`agy`) binary:
+ * 1. `AGENTPORT_AGY_BIN` env override
+ * 2. PATH (`where.exe agy` / `which agy`)
+ * 3. Default installer location (`%LOCALAPPDATA%\agy\bin\agy.exe` on Windows, `~/.local/bin/agy` on POSIX)
+ */
+export function resolveAgyBinary(): ResolvedCliBinary {
+  const envBin = process.env.AGENTPORT_AGY_BIN;
+  if (envBin && fs.existsSync(envBin)) {
+    return {
+      found: true,
+      executable: envBin,
+      installSource: 'env',
+      isCmdShim: /\.(?:cmd|bat)$/i.test(envBin),
+    };
+  }
+
+  const fromPath = whichSync('agy');
+  if (fromPath) {
+    return {
+      found: true,
+      executable: fromPath,
+      installSource: 'path',
+      isCmdShim: /\.(?:cmd|bat)$/i.test(fromPath),
+    };
+  }
+
+  const localCandidates: string[] = [];
+  if (process.platform === 'win32') {
+    if (process.env.LOCALAPPDATA) {
+      localCandidates.push(
+        path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe'),
+      );
+    }
+    localCandidates.push(
+      path.join(os.homedir(), 'AppData', 'Local', 'agy', 'bin', 'agy.exe'),
+    );
+  } else {
+    localCandidates.push(
+      path.join(os.homedir(), '.local', 'bin', 'agy'),
+      path.join(os.homedir(), 'bin', 'agy'),
+    );
+  }
+
+  for (const candidate of localCandidates) {
+    if (fs.existsSync(candidate)) {
+      return {
+        found: true,
+        executable: candidate,
+        installSource: 'local-bin',
+        isCmdShim: /\.(?:cmd|bat)$/i.test(candidate),
+      };
+    }
+  }
+
+  return {
+    found: false,
+    executable: 'agy',
+    notes:
+      'Antigravity CLI (agy) not found in AGENTPORT_AGY_BIN, PATH, or %LOCALAPPDATA%\\agy\\bin\\agy.exe.',
   };
 }
 
@@ -356,7 +423,7 @@ function isTerminalJsonlLine(target: TargetId, line: string): boolean {
   const trimmed = line.trim();
   if (!trimmed.startsWith('{')) return false;
   try {
-    const parsed = JSON.parse(trimmed) as { type?: string };
+    const parsed = JSON.parse(trimmed) as { type?: string; event?: string };
     if (target === 'codex-cli') {
       return parsed.type === 'turn.completed' || parsed.type === 'turn.failed';
     }
@@ -365,6 +432,9 @@ function isTerminalJsonlLine(target: TargetId, line: string): boolean {
     }
     if (target === 'gemini-cli') {
       return parsed.type === 'result' || parsed.type === 'complete';
+    }
+    if (target === 'antigravity') {
+      return parsed.event === 'result';
     }
     return false;
   } catch {
@@ -381,6 +451,39 @@ function tryBuildQuickStreamEvent(
   if (!trimmed.startsWith('{')) return null;
   try {
     const obj = JSON.parse(trimmed) as Record<string, unknown>;
+    const event = typeof obj.event === 'string' ? obj.event : '';
+    if (event) {
+      if (event === 'init') {
+        return { seq, timestampMs: elapsedMs, kind: 'init', summary: 'agy:init' };
+      }
+      if (event === 'result') {
+        return { seq, timestampMs: elapsedMs, kind: 'result', summary: 'agy:result' };
+      }
+      if (event === 'step_update') {
+        const su = obj.step_update as Record<string, unknown> | undefined;
+        const stepType = typeof su?.step_type === 'string' ? su.step_type : '';
+        const state = typeof su?.state === 'string' ? su.state : '';
+        if (stepType === 'tool') {
+          const toolName = typeof su?.tool_name === 'string' ? su.tool_name : 'tool';
+          return {
+            seq,
+            timestampMs: elapsedMs,
+            kind: state === 'ACTIVE' ? 'tool_call' : 'tool_result',
+            summary: `${toolName} (${state || 'update'})`,
+          };
+        }
+        if (stepType === 'agent_response' && state === 'DONE') {
+          return {
+            seq,
+            timestampMs: elapsedMs,
+            kind: 'assistant_message',
+            summary: String(su?.text_delta ?? 'agent_response').slice(0, 140),
+          };
+        }
+      }
+      return null;
+    }
+
     const type = typeof obj.type === 'string' ? obj.type : '';
     if (!type) return null;
     if (type === 'thread.started' || type === 'init' || type === 'system') {
@@ -500,14 +603,36 @@ export function buildCliInvocation(
     };
   }
 
+  const binary = resolveAgyBinary();
+  const printTimeoutSec = Math.max(10, Math.round(options.timeoutSec));
+  const args = [
+    '-p',
+    options.prompt,
+    '--output-format',
+    'stream-json',
+    '--print-timeout',
+    `${printTimeoutSec}s`,
+    '--dangerously-skip-permissions',
+    '--no-server',
+    '--effort',
+    options.agyEffort ?? 'low',
+  ];
+  if (options.agyModel) {
+    args.push('--model', options.agyModel);
+  }
+  const combinedExtra = [...extraArgs];
+  if (
+    options.variant === 'no-skill' &&
+    !combinedExtra.includes('--disable-slash-commands')
+  ) {
+    combinedExtra.push('--disable-slash-commands');
+  }
+  if (combinedExtra.length > 0) {
+    args.push(...combinedExtra);
+  }
   return {
-    binary: {
-      found: false,
-      executable: 'agy',
-      notes:
-        'Antigravity headless CLI is not available for live execution; validate via static contracts and adapter tests.',
-    },
-    args: ['-p', options.prompt, ...extraArgs],
+    binary,
+    args,
   };
 }
 
@@ -779,6 +904,19 @@ export async function runHeadlessCli(
   }
 }
 
+/**
+ * Executes the official Antigravity CLI (`agy`) in headless `stream-json` mode
+ * with `shell: false`, explicit `child.stdin.end()`, process-tree cleanup, and outbound DLP.
+ */
+export async function runAgyHeadless(
+  options: Omit<HeadlessRunnerOptions, 'target'> & { target?: 'antigravity' },
+): Promise<HeadlessRunResult> {
+  return runHeadlessCli({
+    ...options,
+    target: 'antigravity',
+  });
+}
+
 function parseForTarget(
   options: HeadlessRunnerOptions,
   stdout: string,
@@ -808,10 +946,8 @@ function parseForTarget(
   if (options.target === 'codex-cli') {
     return parseCodexJsonl(stdout, meta);
   }
-  if (options.target === 'gemini-cli') {
-    return parseGeminiStreamJson(stdout, meta);
+  if (options.target === 'antigravity') {
+    return parseAgyStreamJson(stdout, meta);
   }
-
-  // Fallback for non-headless targets (e.g. antigravity)
-  return parseGeminiStreamJson(stdout, { ...meta, target: options.target });
+  return parseGeminiStreamJson(stdout, meta);
 }

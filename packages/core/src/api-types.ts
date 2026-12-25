@@ -55,7 +55,7 @@ export interface ApiCliProbeResult {
     | 'pnpm';
   command: string;
   installed: boolean;
-  installSource?: 'path' | 'env' | 'msix-appx';
+  installSource?: 'path' | 'env' | 'msix-appx' | 'local-bin';
   resolvedPath?: string;
   version?: string;
   authStatus: ApiAuthStatus;
@@ -303,6 +303,14 @@ export type SyncRollbackResponse = RollbackResult;
 // ============================================================================
 // Cross-Agent Behavioral Parity Eval Harness
 // ============================================================================
+
+export type EvalTarget = 'claude' | 'codex' | 'antigravity' | 'gemini';
+export const PRIMARY_EVAL_TARGETS: readonly TargetId[] = [
+  'claude-code',
+  'codex-cli',
+  'antigravity',
+] as const;
+export const LEGACY_EVAL_TARGETS: readonly TargetId[] = ['gemini-cli'] as const;
 
 export type EvalVariant = 'no-skill' | 'with-skill';
 export type EvalSuiteTier = 'smoke' | 'core' | 'full' | 'custom';

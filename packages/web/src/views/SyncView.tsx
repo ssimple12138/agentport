@@ -1,4 +1,11 @@
-import { useCallback, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import {
   Background,
   Controls,
@@ -6,6 +13,8 @@ import {
   MarkerType,
   Position,
   ReactFlow,
+  useNodesInitialized,
+  useReactFlow,
   type Edge,
   type Node,
   type NodeProps,
@@ -158,6 +167,78 @@ const NODE_TYPES = {
   targetClient: TargetClientNode,
 };
 
+const FIT_VIEW_OPTIONS = { padding: 0.14 } as const;
+
+function AutoFitViewport({
+  containerRef,
+  layoutKey,
+}: {
+  containerRef: RefObject<HTMLDivElement | null>;
+  layoutKey: string;
+}) {
+  const { fitView } = useReactFlow();
+  const nodesInitialized = useNodesInitialized();
+  const lastFittedRef = useRef<{
+    layoutKey: string;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!nodesInitialized) return;
+    const container = containerRef.current;
+    if (!container) return;
+
+    let raf1 = 0;
+    let raf2 = 0;
+
+    const scheduleFit = (force = false) => {
+      const rect = container.getBoundingClientRect();
+      const width = Math.round(rect.width);
+      const height = Math.round(rect.height);
+      if (width <= 0 || height <= 0) return;
+
+      const prev = lastFittedRef.current;
+      if (
+        !force &&
+        prev &&
+        prev.layoutKey === layoutKey &&
+        Math.abs(prev.width - width) < 2 &&
+        Math.abs(prev.height - height) < 2
+      ) {
+        return;
+      }
+
+      lastFittedRef.current = { layoutKey, width, height };
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          void fitView({ padding: 0.14, duration: 0 });
+        });
+      });
+    };
+
+    scheduleFit(true);
+
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            scheduleFit(false);
+          })
+        : null;
+    observer?.observe(container);
+
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      observer?.disconnect();
+    };
+  }, [containerRef, fitView, layoutKey, nodesInitialized]);
+
+  return null;
+}
+
 function levelRank(l: ApiCapabilityLevel): number {
   if (l === 'Unsupported') return 3;
   if (l === 'Emulated') return 2;
@@ -205,6 +286,7 @@ export function SyncView({
   );
   const [selectedDiffKey, setSelectedDiffKey] = useState<string | null>(null);
   const [rollbackIdInput, setRollbackIdInput] = useState('');
+  const flowContainerRef = useRef<HTMLDivElement | null>(null);
 
   const matrix = syncData?.degradationMatrix ?? [];
   const diffs = syncData?.diffs ?? [];
@@ -336,6 +418,11 @@ export function SyncView({
       edges: builtEdges,
     };
   }, [matrix, syncData?.targets, selectedTargets, graphFilterCap, graphFilterTarget, theme]);
+
+  const graphLayoutKey = useMemo(
+    () => nodes.map((n) => n.id).join('|'),
+    [nodes],
+  );
 
   const handleNodeClick = useCallback((_: unknown, node: Node) => {
     if (node.id.startsWith('cap:')) {
@@ -552,18 +639,30 @@ export function SyncView({
           }
         />
 
-        <div className="h-[430px] w-full bg-[var(--ap-code-bg)]">
+        <div
+          ref={flowContainerRef}
+          className="h-[430px] w-full bg-[var(--ap-code-bg)]"
+        >
           <ReactFlow
             nodes={nodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
             onNodeClick={handleNodeClick}
+            onInit={(instance) => {
+              requestAnimationFrame(() => {
+                void instance.fitView(FIT_VIEW_OPTIONS);
+              });
+            }}
             fitView
-            fitViewOptions={{ padding: 0.14 }}
+            fitViewOptions={FIT_VIEW_OPTIONS}
             minZoom={0.5}
             maxZoom={1.5}
             proOptions={{ hideAttribution: true }}
           >
+            <AutoFitViewport
+              containerRef={flowContainerRef}
+              layoutKey={graphLayoutKey}
+            />
             <Background
               color={theme === 'dark' ? '#27272a' : '#cbd5e1'}
               gap={18}

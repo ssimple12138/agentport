@@ -61,7 +61,7 @@ import { CodeBlock } from '../components/ui/CodeBlock';
 const EVAL_TARGETS: readonly TargetId[] = [
   'claude-code',
   'codex-cli',
-  'gemini-cli',
+  'antigravity',
 ];
 
 interface ParityMatrixRow {
@@ -127,6 +127,14 @@ export function EvalView({
     return runs.find((r) => r.runId === selectedRunId) ?? runs[0]!;
   }, [runs, selectedRunId]);
 
+  const visibleTargets = useMemo<TargetId[]>(() => {
+    if (!activeRun) return [...EVAL_TARGETS];
+    const hasLegacyGemini = activeRun.cells.some(
+      (c) => c.target === 'gemini-cli',
+    );
+    return hasLegacyGemini ? [...EVAL_TARGETS, 'gemini-cli'] : [...EVAL_TARGETS];
+  }, [activeRun]);
+
   const caseMap = useMemo(() => {
     const map = new Map<string, EvalCaseSummary>();
     for (const c of cases) map.set(c.id, c);
@@ -148,7 +156,7 @@ export function EvalView({
       let passCount = 0;
       let maxLift = -Infinity;
 
-      for (const target of EVAL_TARGETS) {
+      for (const target of visibleTargets) {
         const cell = activeRun.cells.find(
           (c) =>
             c.caseId === caseId &&
@@ -178,7 +186,7 @@ export function EvalView({
         byTarget,
       };
     });
-  }, [activeRun, caseMap, variantView]);
+  }, [activeRun, caseMap, variantView, visibleTargets]);
 
   const columns = useMemo(
     () => [
@@ -208,7 +216,7 @@ export function EvalView({
           );
         },
       }),
-      ...EVAL_TARGETS.map((target) =>
+      ...visibleTargets.map((target) =>
         columnHelper.display({
           id: target,
           header: () => (
@@ -341,7 +349,7 @@ export function EvalView({
         },
       }),
     ],
-    [onInspectTrace, variantView],
+    [onInspectTrace, variantView, visibleTargets],
   );
 
   const table = useReactTable({
@@ -431,6 +439,7 @@ export function EvalView({
 
     const claude = computeTargetLayer('claude-code');
     const codex = computeTargetLayer('codex-cli');
+    const agy = computeTargetLayer('antigravity');
     const gemini = computeTargetLayer('gemini-cli');
 
     return [
@@ -438,24 +447,28 @@ export function EvalView({
         layer: 'L1 触发精度',
         'claude-code': claude.l1,
         'codex-cli': codex.l1,
+        antigravity: agy.l1,
         'gemini-cli': gemini.l1,
       },
       {
         layer: 'L2 轨迹护栏',
         'claude-code': claude.l2,
         'codex-cli': codex.l2,
+        antigravity: agy.l2,
         'gemini-cli': gemini.l2,
       },
       {
         layer: 'L3 产物通过',
         'claude-code': claude.l3,
         'codex-cli': codex.l3,
+        antigravity: agy.l3,
         'gemini-cli': gemini.l3,
       },
       {
         layer: 'L4 效率达标',
         'claude-code': claude.l4,
         'codex-cli': codex.l4,
+        antigravity: agy.l4,
         'gemini-cli': gemini.l4,
       },
     ];
@@ -646,8 +659,8 @@ export function EvalView({
                 }
                 className="h-7 rounded-md border border-[var(--ap-border)] bg-[var(--ap-elevated)] px-2 text-xs text-[var(--ap-text)] outline-none"
               >
-                <option value="avg">三端平均</option>
-                {EVAL_TARGETS.map((t) => (
+                <option value="avg">主力三端平均</option>
+                {visibleTargets.map((t) => (
                   <option key={t} value={t}>
                     {TARGET_META[t].label}
                   </option>
@@ -783,13 +796,23 @@ export function EvalView({
                     isAnimationActive={false}
                   />
                   <Radar
-                    name="Gemini CLI"
-                    dataKey="gemini-cli"
+                    name="Antigravity (agy)"
+                    dataKey="antigravity"
                     stroke="#f59e0b"
                     fill="#f59e0b"
                     fillOpacity={0.15}
                     isAnimationActive={false}
                   />
+                  {visibleTargets.includes('gemini-cli') && (
+                    <Radar
+                      name="Gemini CLI (Legacy)"
+                      dataKey="gemini-cli"
+                      stroke="#a855f7"
+                      fill="#a855f7"
+                      fillOpacity={0.12}
+                      isAnimationActive={false}
+                    />
+                  )}
                 </RadarChart>
               ) : (
                 <BarChart
@@ -823,12 +846,21 @@ export function EvalView({
                     isAnimationActive={false}
                   />
                   <Bar
-                    dataKey="gemini-cli"
-                    name="Gemini CLI"
+                    dataKey="antigravity"
+                    name="Antigravity (agy)"
                     fill="#f59e0b"
                     radius={[3, 3, 0, 0]}
                     isAnimationActive={false}
                   />
+                  {visibleTargets.includes('gemini-cli') && (
+                    <Bar
+                      dataKey="gemini-cli"
+                      name="Gemini CLI (Legacy)"
+                      fill="#a855f7"
+                      radius={[3, 3, 0, 0]}
+                      isAnimationActive={false}
+                    />
+                  )}
                 </BarChart>
               )}
             </ResponsiveContainer>

@@ -18,7 +18,7 @@ prompt:
   file: ./prompt.md
 matrix:
   variants: [no-skill, with-skill]
-  targets: [claude, codex, gemini]
+  targets: [claude, codex, antigravity]
   repeats: 3
   timeout_sec: 180
 assertions:

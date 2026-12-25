@@ -338,7 +338,7 @@ export class AntigravityAdapter implements TargetAdapter {
 
       for (const hook of enabledHooks) {
         const wrapperArgs = [
-          `./hooks/${AGY_HOOK_WRAPPER_FILENAME}`,
+          `./.agents/hooks/${AGY_HOOK_WRAPPER_FILENAME}`,
           '--event',
           hook.event,
           '--block-exit-code',

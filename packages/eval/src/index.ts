@@ -62,6 +62,9 @@ export interface RunEvalSuiteOptions extends EvalRunRequest {
   codexBypassHookTrust?: boolean;
   /** Optional Claude budget cap. */
   claudeMaxBudgetUsd?: number;
+  /** Optional Antigravity (`agy`) reasoning effort and model slug. */
+  agyEffort?: 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  agyModel?: string;
   /** Construct an isolated CLI home for `no-skill` runs (default true). */
   isolateNoSkillHome?: boolean;
   /** Force isolated CLI home across all variants (strips host global guidance even for with-skill). */
@@ -241,6 +244,8 @@ export async function runEvalSuite(
                 options.codexBypassHookTrust ??
                 evalCase.spec.hooks_under_test.length > 0,
               claudeMaxBudgetUsd: options.claudeMaxBudgetUsd,
+              agyEffort: options.agyEffort,
+              agyModel: options.agyModel,
               isolateNoSkillHome: options.isolateNoSkillHome,
               isolateCliHome: options.isolateCliHome,
               onTraceEvent: options.onEvent

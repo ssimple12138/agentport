@@ -627,6 +627,26 @@ export async function prepareSandbox(
             injectedFiles.push(rel);
           }
         }
+
+        // Copy supporting hook scripts referenced by CAP hooks (e.g. hooks/block-worktree-add.cjs)
+        // into the sandbox and register them in injectedFiles so fail-closed wrappers never fail with ENOENT.
+        const profileHooksDir = path.join(resolvedProfileDir, 'hooks');
+        if (await pathExists(profileHooksDir)) {
+          const hookEntries = await fs.readdir(profileHooksDir, {
+            withFileTypes: true,
+          });
+          for (const entry of hookEntries) {
+            if (!entry.isFile() || !/\.(?:cjs|mjs|js|ps1|sh)$/i.test(entry.name)) {
+              continue;
+            }
+            const rel = `hooks/${entry.name}`;
+            if (fixtureFileSet.has(rel)) continue;
+            const destPath = path.join(sandboxDir, 'hooks', entry.name);
+            await fs.mkdir(path.dirname(destPath), { recursive: true });
+            await fs.copyFile(path.join(profileHooksDir, entry.name), destPath);
+            injectedFiles.push(rel);
+          }
+        }
       }
 
       // Optional case-local overlay directory (`with_skill_overlay`)
@@ -1156,7 +1176,29 @@ export async function prepareIsolatedCliHome(
     };
   }
 
-  // Fallback for non-headless targets (e.g. antigravity)
+  // Antigravity (`agy`) top-level CLI does not expose a separate AGY_HOME env var.
+  // Enforce `--disable-slash-commands` for no-skill baseline and audit existing host global dirs read-only.
+  if (options.target === 'antigravity') {
+    for (const [sub, label] of [
+      [path.join('.gemini', 'config'), '~/.gemini/config (read-only notice: top-level agy CLI has no AGY_HOME override)'],
+      [path.join('.agents', 'skills'), '~/.agents/skills (read-only notice)'],
+      [path.join('.gemini', 'antigravity-cli', 'settings.json'), '~/.gemini/antigravity-cli/settings.json (read-only notice)'],
+    ] as const) {
+      if (await pathExists(path.join(resolvedUserHome, sub))) {
+        strippedEntries.push(label);
+      }
+    }
+    return {
+      target: options.target,
+      homeDir,
+      envOverrides: {},
+      unsetEnvKeys: [],
+      extraArgs: ['--disable-slash-commands'],
+      copiedFiles,
+      strippedEntries,
+    };
+  }
+
   return {
     target: options.target,
     homeDir,

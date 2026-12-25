@@ -113,13 +113,19 @@ export type ThemeMode = 'dark' | 'light';
 export const ALL_TARGETS: readonly TargetId[] = [
   'claude-code',
   'codex-cli',
+  'antigravity',
   'gemini-cli',
+] as const;
+
+export const PRIMARY_EVAL_TARGETS: readonly TargetId[] = [
+  'claude-code',
+  'codex-cli',
   'antigravity',
 ] as const;
 
 export const TARGET_META: Record<
   TargetId,
-  { label: string; short: string; configHint: string }
+  { label: string; short: string; configHint: string; legacy?: boolean }
 > = {
   'claude-code': {
     label: 'Claude Code',
@@ -131,15 +137,16 @@ export const TARGET_META: Record<
     short: 'Codex',
     configHint: '~/.codex/ · AGENTS.md',
   },
-  'gemini-cli': {
-    label: 'Gemini CLI',
-    short: 'Gemini',
-    configHint: '~/.gemini/ · GEMINI.md',
-  },
   antigravity: {
-    label: 'Antigravity',
+    label: 'Antigravity (agy)',
     short: 'AGY',
-    configHint: 'skills.json · hooks.json',
+    configHint: '~/.gemini/antigravity-cli · AGENTS.md',
+  },
+  'gemini-cli': {
+    label: 'Gemini CLI (Legacy)',
+    short: 'Gemini',
+    configHint: '~/.gemini/ · GEMINI.md (Legacy)',
+    legacy: true,
   },
 };
 

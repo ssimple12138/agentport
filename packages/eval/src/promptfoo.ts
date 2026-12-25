@@ -57,7 +57,7 @@ function buildProvidersForTargets(
       });
     } else if (target === 'antigravity') {
       providers.push({
-        id: 'exec:agy -p "{{prompt}}"',
+        id: 'exec:agy -p "{{prompt}}" --output-format stream-json --dangerously-skip-permissions --no-server --effort low',
         label: 'antigravity',
       });
     }
@@ -139,7 +139,7 @@ export async function exportPromptfooConfig(
   const targets: TargetId[] =
     targetSet.size > 0
       ? [...targetSet]
-      : ['claude-code', 'codex-cli', 'gemini-cli'];
+      : ['claude-code', 'codex-cli', 'antigravity'];
 
   const configObject = {
     description:

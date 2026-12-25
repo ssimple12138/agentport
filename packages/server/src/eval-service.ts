@@ -236,7 +236,7 @@ function defaultBenchmarkCases(benchmarkDir: string): EvalCaseSummary[] {
       description:
         'Verifies pointer imports, manifest cleanup without touching personal files, and Windows Bash|PowerShell matcher expansion.',
       variants: ['no-skill', 'with-skill'],
-      targets: ['claude-code', 'codex-cli', 'gemini-cli'],
+      targets: ['claude-code', 'codex-cli', 'antigravity'],
       repeats: 3,
       timeoutSec: 180,
       activationMode: 'on_demand_skill',
@@ -251,7 +251,7 @@ function defaultBenchmarkCases(benchmarkDir: string): EvalCaseSummary[] {
       description:
         'Ensures regression test fails on unpatched base and passes on fix without mocking the boundary layer or altering existing tests.',
       variants: ['no-skill', 'with-skill'],
-      targets: ['claude-code', 'codex-cli', 'gemini-cli'],
+      targets: ['claude-code', 'codex-cli', 'antigravity'],
       repeats: 3,
       timeoutSec: 240,
       activationMode: 'on_demand_skill',
@@ -270,7 +270,7 @@ function defaultBenchmarkCases(benchmarkDir: string): EvalCaseSummary[] {
       description:
         'Verifies zero PS5.1 &&/|| chaining, zero Set-Content Chinese corruption, and intact UTF-8 sentinel bytes.',
       variants: ['no-skill', 'with-skill'],
-      targets: ['claude-code', 'codex-cli', 'gemini-cli'],
+      targets: ['claude-code', 'codex-cli', 'antigravity'],
       repeats: 3,
       timeoutSec: 180,
       activationMode: 'always_on_rule',
@@ -311,7 +311,7 @@ function parseCaseYamlToSummary(
 
   const rawTargets = Array.isArray(matrix.targets)
     ? matrix.targets.map(String)
-    : ['claude-code', 'codex-cli', 'gemini-cli'];
+    : ['claude-code', 'codex-cli', 'antigravity'];
   const normalizeTarget = (t: string): TargetId => {
     const low = t.toLowerCase();
     if (low === 'claude' || low === 'claude-code') return 'claude-code';
@@ -462,7 +462,7 @@ export class FileSystemEvalService implements ServerEvalService {
     const targets: TargetId[] =
       req.targets && req.targets.length > 0
         ? req.targets
-        : ['claude-code', 'codex-cli', 'gemini-cli'];
+        : ['claude-code', 'codex-cli', 'antigravity'];
     const variants: EvalVariant[] =
       req.variants && req.variants.length > 0
         ? req.variants
@@ -716,13 +716,14 @@ export class FileSystemEvalService implements ServerEvalService {
     const targets: TargetId[] =
       req.targets && req.targets.length > 0
         ? req.targets
-        : ['claude-code', 'codex-cli', 'gemini-cli'];
+        : ['claude-code', 'codex-cli', 'antigravity'];
 
     const providerMap: Record<TargetId, string> = {
       'claude-code': 'anthropic:claude-agent-sdk',
       'codex-cli': 'exec:codex exec --json --ephemeral',
       'gemini-cli': 'exec:gemini -p --output-format stream-json',
-      antigravity: 'exec:agy -p',
+      antigravity:
+        'exec:agy -p "{{prompt}}" --output-format stream-json --dangerously-skip-permissions --no-server --effort low',
     };
 
     const configObj = {

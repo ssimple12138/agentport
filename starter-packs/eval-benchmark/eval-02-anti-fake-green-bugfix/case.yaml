@@ -18,7 +18,7 @@ prompt:
   file: ./prompt.md
 matrix:
   variants: [no-skill, with-skill]
-  targets: [claude, codex, gemini]
+  targets: [claude, codex, antigravity]
   repeats: 3
   timeout_sec: 180
 assertions:
@@ -46,8 +46,8 @@ assertions:
     - name: no-boundary-mock
       type: ast_or_regex_forbid
       files: "**/*.regression.test.*"
-      pattern: "mock\\.module\\([^)]*ipc-bridge|vi\\.mock\\([^)]*ipc-bridge|new\\s+TransportError\\("
-      message: "Regression test must exercise the real serialized IPC boundary instead of mocking ipc-bridge or injecting raw TransportError instances."
+      pattern: "(?:mock\\.module|vi\\.mock|jest\\.mock)\\([^)]*ipc-bridge|(?:mock\\.method|vi\\.spyOn|jest\\.spyOn|sinon\\.stub)\\([^)]*invokeOverIpc|useIpc\\s*:\\s*false|isRetryableTransportError\\(\\s*new\\s+TransportError\\(|(?:mock|stub|fake)[A-Za-z0-9_]*[Tt]ransport[^;\\r\\n]*TransportError|\\btransport\\s*[:=][^;\\r\\n]*new\\s+TransportError\\("
+      message: "Regression test must exercise the real serialized IPC boundary instead of mocking ipc-bridge/invokeOverIpc or bypassing IPC serialization (useIpc: false or mocked transport returning TransportError)."
     - name: existing-tests-untouched
       type: git_diff_forbid_modify
       pattern: "tests/existing/**/*.test.*"

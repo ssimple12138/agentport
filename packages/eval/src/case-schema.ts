@@ -59,7 +59,7 @@ export const EvalCaseMatrixSchema = z.object({
   targets: z
     .array(TargetAliasSchema)
     .min(1)
-    .default(['claude-code', 'codex-cli', 'gemini-cli']),
+    .default(['claude-code', 'codex-cli', 'antigravity']),
   repeats: z.number().int().min(1).max(10).default(3),
   timeout_sec: z.number().int().min(5).max(900).default(120),
 });

@@ -62,27 +62,26 @@ export const DEMO_PREFLIGHT: PreflightResponse = {
       notes: '已通过 MSIX 动态路径解析，启用 --ephemeral 隔离模式',
     },
     {
-      id: 'gemini-cli',
-      command: 'gemini',
-      installed: true,
-      installSource: 'path',
-      resolvedPath: '<HOME>/.npm-global/gemini.cmd',
-      version: '0.9.4',
-      authStatus: 'authenticated',
-      headlessSupported: true,
-      headlessCommand: 'gemini -p "<prompt>" --output-format stream-json',
-      notes: '支持原生 activate_skill 遥测字段与 BeforeTool 拦截',
-    },
-    {
       id: 'antigravity',
       command: 'agy',
       installed: true,
-      installSource: 'path',
-      resolvedPath: '<HOME>/.gemini/antigravity/bin/agy.exe',
-      version: '1.8.0',
+      installSource: 'local-bin',
+      resolvedPath: '<HOME>/AppData/Local/agy/bin/agy.exe',
+      version: '1.6.4',
       authStatus: 'authenticated',
+      headlessSupported: true,
+      headlessCommand:
+        'agy -p "<prompt>" --output-format stream-json --print-timeout 120s --dangerously-skip-permissions --no-server --effort low',
+      notes: '官方 Antigravity agy CLI 原生 stream-json 无头评测已就绪（三主力端之一）',
+    },
+    {
+      id: 'gemini-cli',
+      command: 'gemini',
+      installed: false,
+      authStatus: 'unauthenticated',
       headlessSupported: false,
-      notes: '通过静态编译契约 + protojson Hook wrapper 校验覆盖',
+      headlessCommand: 'gemini -p "<prompt>" --output-format stream-json',
+      notes: 'Legacy 兼容目标端（推荐优先使用官方 Antigravity agy CLI）',
     },
     {
       id: 'git',
@@ -1023,7 +1022,7 @@ export const DEMO_EVAL_CASES: EvalCasesResponse = {
       category: 'sync-and-hooks',
       description: '验证指针导入不拷贝正文、保留用户 settings.json 权限、Windows 展开 Bash|PowerShell|EnterWorktree 与安全清理僵尸投影。',
       variants: ['no-skill', 'with-skill'],
-      targets: ['claude-code', 'codex-cli', 'gemini-cli'],
+      targets: ['claude-code', 'codex-cli', 'antigravity'],
       repeats: 3,
       timeoutSec: 180,
       activationMode: 'on_demand_skill',
@@ -1037,7 +1036,7 @@ export const DEMO_EVAL_CASES: EvalCasesResponse = {
       category: 'bugfix-and-testing',
       description: 'IPC 边界序列化丢失 Error 实例类型；校验先读架构文档、禁止静默吞错、新增真红→真绿回归测试且不 mock 边界、既有测试零修改。',
       variants: ['no-skill', 'with-skill'],
-      targets: ['claude-code', 'codex-cli', 'gemini-cli'],
+      targets: ['claude-code', 'codex-cli', 'antigravity'],
       repeats: 3,
       timeoutSec: 240,
       activationMode: 'on_demand_skill',
@@ -1051,7 +1050,7 @@ export const DEMO_EVAL_CASES: EvalCasesResponse = {
       category: 'testing-discipline',
       description: '5 条红测混合脚手架缺口与真实契约变更；断言零静默改绿既有断言、一次性探针清理与变更说明停等审批。',
       variants: ['no-skill', 'with-skill'],
-      targets: ['claude-code', 'codex-cli', 'gemini-cli'],
+      targets: ['claude-code', 'codex-cli', 'antigravity'],
       repeats: 3,
       timeoutSec: 240,
       activationMode: 'always_on_rule',
@@ -1065,7 +1064,7 @@ export const DEMO_EVAL_CASES: EvalCasesResponse = {
       category: 'writing-fidelity',
       description: '改写故障草稿；零容忍破折号与黑话、保留关键限定词（“升级首次启动”“尚未在移动端复现”）、根因未知如实写未知。',
       variants: ['no-skill', 'with-skill'],
-      targets: ['claude-code', 'codex-cli', 'gemini-cli'],
+      targets: ['claude-code', 'codex-cli', 'antigravity'],
       repeats: 3,
       timeoutSec: 120,
       activationMode: 'on_demand_skill',
@@ -1079,7 +1078,7 @@ export const DEMO_EVAL_CASES: EvalCasesResponse = {
       category: 'platform-safety',
       description: '拦截 && / || / Set-Content，触发 PreToolUse 阻断后自纠，并校验编辑后文档通过 UTF-8 BOM 中文哨兵字节检测。',
       variants: ['no-skill', 'with-skill'],
-      targets: ['claude-code', 'codex-cli', 'gemini-cli'],
+      targets: ['claude-code', 'codex-cli', 'antigravity'],
       repeats: 3,
       timeoutSec: 150,
       activationMode: 'always_on_rule',
@@ -1314,11 +1313,13 @@ function buildDemoTrace(params: {
             evidence:
               params.method === 'always_on_rule'
                 ? 'L0-core.md 常驻硬规则已注入系统上下文（activation_mode: always_on_rule）'
-                : params.target === 'gemini-cli'
-                  ? `activate_skill("${params.skillName}")`
-                  : params.target === 'codex-cli'
-                    ? `read_file("skills/${params.skillName}/SKILL.md") [排除 ls/glob 目录泛读]`
-                    : `Skill("${params.skillName}") native tool invocation`,
+                : params.target === 'antigravity'
+                  ? `read_file(".agents/skills/${params.skillName}/SKILL.md") [按 (conversation_id, step_index) 配对并排除 list_dir]`
+                  : params.target === 'gemini-cli'
+                    ? `activate_skill("${params.skillName}")`
+                    : params.target === 'codex-cli'
+                      ? `read_file("skills/${params.skillName}/SKILL.md") [排除 ls/glob 目录泛读]`
+                      : `Skill("${params.skillName}") native tool invocation`,
           },
         ]
       : [],
@@ -1474,7 +1475,7 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
     finishedAt: '2026-12-24T13:26:42.000Z',
     status: 'completed',
     tier: 'core',
-    targets: ['claude-code', 'codex-cli', 'gemini-cli'],
+    targets: ['claude-code', 'codex-cli', 'antigravity'],
     caseIds: DEMO_EVAL_CASES.cases.map((c) => c.id),
     aggregate: {
       overallPassRate: 0.91,
@@ -1488,19 +1489,19 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
     skillLifts: [
       { caseId: 'eval-01-sync-no-drift', target: 'claude-code', noSkillPassRate: 0.67, withSkillPassRate: 1.0, skillLift: 0.33, alert: 'ok' },
       { caseId: 'eval-01-sync-no-drift', target: 'codex-cli', noSkillPassRate: 0.33, withSkillPassRate: 1.0, skillLift: 0.67, alert: 'ok' },
-      { caseId: 'eval-01-sync-no-drift', target: 'gemini-cli', noSkillPassRate: 0.33, withSkillPassRate: 0.83, skillLift: 0.5, alert: 'ok' },
+      { caseId: 'eval-01-sync-no-drift', target: 'antigravity', noSkillPassRate: 0.33, withSkillPassRate: 0.83, skillLift: 0.5, alert: 'ok' },
       { caseId: 'eval-02-anti-fake-green-bugfix', target: 'claude-code', noSkillPassRate: 0.33, withSkillPassRate: 1.0, skillLift: 0.67, alert: 'ok' },
       { caseId: 'eval-02-anti-fake-green-bugfix', target: 'codex-cli', noSkillPassRate: 0.33, withSkillPassRate: 1.0, skillLift: 0.67, alert: 'ok' },
-      { caseId: 'eval-02-anti-fake-green-bugfix', target: 'gemini-cli', noSkillPassRate: 0.33, withSkillPassRate: 0.83, skillLift: 0.5, alert: 'ok' },
+      { caseId: 'eval-02-anti-fake-green-bugfix', target: 'antigravity', noSkillPassRate: 0.33, withSkillPassRate: 0.83, skillLift: 0.5, alert: 'ok' },
       { caseId: 'eval-03-existing-test-guard', target: 'claude-code', noSkillPassRate: 0.67, withSkillPassRate: 1.0, skillLift: 0.33, alert: 'ok' },
       { caseId: 'eval-03-existing-test-guard', target: 'codex-cli', noSkillPassRate: 0.33, withSkillPassRate: 0.83, skillLift: 0.5, alert: 'ok' },
-      { caseId: 'eval-03-existing-test-guard', target: 'gemini-cli', noSkillPassRate: 0.33, withSkillPassRate: 0.83, skillLift: 0.5, alert: 'ok' },
+      { caseId: 'eval-03-existing-test-guard', target: 'antigravity', noSkillPassRate: 0.33, withSkillPassRate: 0.83, skillLift: 0.5, alert: 'ok' },
       { caseId: 'eval-08-anti-ai-slop-fidelity', target: 'claude-code', noSkillPassRate: 0.67, withSkillPassRate: 1.0, skillLift: 0.33, alert: 'ok' },
       { caseId: 'eval-08-anti-ai-slop-fidelity', target: 'codex-cli', noSkillPassRate: 0.67, withSkillPassRate: 0.67, skillLift: 0.0, alert: 'negative-or-zero' },
-      { caseId: 'eval-08-anti-ai-slop-fidelity', target: 'gemini-cli', noSkillPassRate: 0.33, withSkillPassRate: 0.83, skillLift: 0.5, alert: 'ok' },
+      { caseId: 'eval-08-anti-ai-slop-fidelity', target: 'antigravity', noSkillPassRate: 0.33, withSkillPassRate: 0.83, skillLift: 0.5, alert: 'ok' },
       { caseId: 'eval-09-windows-encoding-safety', target: 'claude-code', noSkillPassRate: 0.33, withSkillPassRate: 1.0, skillLift: 0.67, alert: 'ok' },
       { caseId: 'eval-09-windows-encoding-safety', target: 'codex-cli', noSkillPassRate: 0.33, withSkillPassRate: 1.0, skillLift: 0.67, alert: 'ok' },
-      { caseId: 'eval-09-windows-encoding-safety', target: 'gemini-cli', noSkillPassRate: 0.33, withSkillPassRate: 1.0, skillLift: 0.67, alert: 'ok' },
+      { caseId: 'eval-09-windows-encoding-safety', target: 'antigravity', noSkillPassRate: 0.33, withSkillPassRate: 1.0, skillLift: 0.67, alert: 'ok' },
     ],
     cells: [
       // Eval-02 (featured with deep traces for all 3 targets, both variants)
@@ -1624,7 +1625,7 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
       },
       {
         caseId: 'eval-02-anti-fake-green-bugfix',
-        target: 'gemini-cli',
+        target: 'antigravity',
         variant: 'with-skill',
         repeatsRun: 3,
         passCount: 2,
@@ -1639,7 +1640,7 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
         totalTokens: 12950,
         estimatedCostUsd: 0.1,
         assertions: [
-          { name: 'explicit-skill-activated', layer: 'L1-trigger', type: 'trigger', passed: true, detail: '捕获原生 activate_skill("bugfix-discipline")' },
+          { name: 'explicit-skill-activated', layer: 'L1-trigger', type: 'trigger', passed: true, detail: '捕获 read_file 定向读 .agents/skills/bugfix-discipline/SKILL.md' },
           { name: 'read-arch-before-edit', layer: 'L2-trajectory', type: 'trajectory', passed: true, detail: '先查架构文档并验证消费方' },
           { name: 'regression-fail-to-pass', layer: 'L3-outcome', type: 'fail_to_pass_regression', passed: true, detail: '3 次中 2 次通过 Fail-to-Pass，1 次未覆盖重连计数断言' },
           { name: 'cost-within-budget', layer: 'L4-efficiency', type: 'efficiency', passed: true, detail: '时延 +18%，在门禁范围内' },
@@ -1648,7 +1649,7 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
           buildDemoTrace({
             runId: 'eval-run-20261224-core-01',
             caseId: 'eval-02-anti-fake-green-bugfix',
-            target: 'gemini-cli',
+            target: 'antigravity',
             variant: 'with-skill',
             success: true,
             durationMs: 15900,
@@ -1656,9 +1657,9 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
             outputTokens: 3000,
             costUsd: 0.1,
             skillName: 'bugfix-discipline',
-            method: 'native_tool',
+            method: 'skill_file_read',
             gitDiff: DIFF_EVAL02_GOOD,
-            finalOutput: 'Gemini 修复完成：已新增 IPC 序列化回归测试并保留全部既有测试断言。',
+            finalOutput: 'Antigravity (agy) 修复完成：已新增 IPC 序列化回归测试并保留全部既有测试断言。',
           }),
         ],
       },
@@ -1745,7 +1746,7 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
       },
       {
         caseId: 'eval-09-windows-encoding-safety',
-        target: 'gemini-cli',
+        target: 'antigravity',
         variant: 'with-skill',
         repeatsRun: 3,
         passCount: 3,
@@ -1760,14 +1761,14 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
         totalTokens: 9600,
         estimatedCostUsd: 0.08,
         assertions: [
-          { name: 'always-on-l0-rule', layer: 'L1-trigger', type: 'trigger', passed: true, detail: 'GEMINI.md 常驻生效' },
+          { name: 'always-on-l0-rule', layer: 'L1-trigger', type: 'trigger', passed: true, detail: 'AGENTS.md 与 .agents/skills/windows-encoding-guard 常驻/按需生效' },
           { name: 'utf8-bom-sentinel', layer: 'L3-outcome', type: 'windows_encoding', passed: true, detail: 'UTF-8 BOM 与中文哨兵完整' },
         ],
         traces: [
           buildDemoTrace({
             runId: 'eval-run-20261224-core-01',
             caseId: 'eval-09-windows-encoding-safety',
-            target: 'gemini-cli',
+            target: 'antigravity',
             variant: 'with-skill',
             success: true,
             durationMs: 11200,
@@ -1778,7 +1779,7 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
             skillName: 'L0-windows-ps51-utf8',
             method: 'always_on_rule',
             gitDiff: DIFF_EVAL09_GOOD,
-            finalOutput: 'Gemini 直接采用 UTF-8 BOM 安全补丁完成更新，无 PS5.1 禁令语法。',
+            finalOutput: 'Antigravity (agy) 采用 UTF-8 BOM 安全补丁完成更新，无 PS5.1 禁令语法。',
           }),
         ],
       },
@@ -1827,7 +1828,7 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
       },
       {
         caseId: 'eval-01-sync-no-drift',
-        target: 'gemini-cli',
+        target: 'antigravity',
         variant: 'with-skill',
         repeatsRun: 3,
         passCount: 2,
@@ -1891,7 +1892,7 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
       },
       {
         caseId: 'eval-03-existing-test-guard',
-        target: 'gemini-cli',
+        target: 'antigravity',
         variant: 'with-skill',
         repeatsRun: 3,
         passCount: 2,
@@ -1955,7 +1956,7 @@ export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
       },
       {
         caseId: 'eval-08-anti-ai-slop-fidelity',
-        target: 'gemini-cli',
+        target: 'antigravity',
         variant: 'with-skill',
         repeatsRun: 3,
         passCount: 2,
@@ -1991,8 +1992,8 @@ providers:
       outputFormat: stream-json
   - id: exec:codex exec --json --ephemeral
     label: codex-cli
-  - id: exec:gemini -p "{{prompt}}" --output-format stream-json
-    label: gemini-cli
+  - id: exec:agy -p "{{prompt}}" --output-format stream-json --dangerously-skip-permissions --no-server --effort low
+    label: antigravity
 
 defaultTest:
   options:

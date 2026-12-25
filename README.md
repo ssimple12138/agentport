@@ -1,8 +1,8 @@
 # agentport
 
-> Extract your coding-agent habits from local history and Git, compile them safely across **Claude Code**, **Codex CLI**, **Gemini CLI**, and **Antigravity** with explicit degradation reporting, enforce fail-closed DLP privacy gates, and prove behavioral parity via trace-based evals.
+> Extract your coding-agent habits from local history and Git, compile them safely across **Claude Code**, **Codex CLI**, and **Antigravity (`agy`)** (plus **Gemini CLI** legacy compatibility) with explicit degradation reporting, enforce fail-closed DLP privacy gates, and prove behavioral parity via trace-based evals.
 >
-> 把你的 AI 协作习惯从本地历史与 Git 提交中提炼出来，经五道防线 Fail-Closed DLP 门禁脱敏分层，以**显式降级**安全编译到 Claude Code / Codex CLI / Gemini CLI / Antigravity 四端，并用真实轨迹评测与本地可视化工作台证明迁移后效果没掉。
+> 把你的 AI 协作习惯从本地历史与 Git 提交中提炼出来，经五道防线 Fail-Closed DLP 门禁脱敏分层，以**显式降级**安全编译到 Claude Code / Codex CLI / Antigravity (`agy`) 三主力端（兼容 Legacy Gemini CLI），并用真实轨迹评测与本地可视化工作台证明迁移后效果没掉。
 
 ---
 
@@ -19,7 +19,7 @@ npx agentport ui --workspace .
 npx agentport ingest --workspace .
 
 # 4. Run cross-agent No-Skill vs With-Skill parity evals (or export Promptfoo YAML)
-npx agentport eval --suite smoke --targets codex --dry-run-mock
+npx agentport eval --suite smoke --targets codex,antigravity --dry-run-mock
 npx agentport eval --export-promptfoo ./promptfooconfig.yaml
 ```
 
@@ -34,7 +34,7 @@ flowchart LR
     ING --> DLP["@agentport/core<br/>5-Layer Fail-Closed DLP"]
     DLP --> CAP["Canonical Agent Profile (CAP)<br/>L0/L1 Rules · Skills · Hooks · MCP"]
     CAP --> COMP["@agentport/adapters<br/>4-Target Compiler + Manifest + Rollback"]
-    COMP --> T["Claude Code · Codex CLI · Gemini CLI · Antigravity"]
+    COMP --> T["Claude Code · Codex CLI · Antigravity (agy) · Gemini CLI (Legacy)"]
     T --> EVAL["@agentport/eval<br/>Headless JSONL Trace Runner + 4-Layer Grader"]
     EVAL --> UI["@agentport/server + @agentport/web<br/>Hardened Local Daemon + 5-View Workbench"]
 ```
@@ -45,16 +45,17 @@ flowchart LR
 
 Copying files across coding agents fails silently (24 KB truncation, Antigravity fail-open hooks, Windows missing `PowerShell` matcher, `statusLine` loss). `agentport` never fakes parity — every capability is explicitly classified:
 
-| Capability | Claude Code | Codex CLI | Gemini CLI | Antigravity | Compiler Strategy |
+| Capability | Claude Code | Codex CLI | Antigravity (`agy`) | Gemini CLI (Legacy) | Compiler Strategy |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Always-on Core Rules (L0)** | `Native` | `Native` | `Native` | `Adapted` (24 KB / 20k tok) | Enforce byte/token budgets + Markdown split suggestions |
-| **Scoped `paths:` Rules (L1)** | `Native` | `Adapted` | `Emulated` | `Adapted` | Refuse dumping unscoped rules into always-on `.claude/rules/` |
+| **Always-on Core Rules (L0)** | `Native` | `Native` | `Adapted` (24 KB / 20k tok) | `Native` | Enforce byte/token budgets + Markdown split suggestions |
+| **Scoped `paths:` Rules (L1)** | `Native` | `Adapted` | `Adapted` | `Emulated` | Refuse dumping unscoped rules into always-on `.claude/rules/` |
 | **Progressive Skills (`SKILL.md`)** | `Native` | `Native` | `Native` | `Native` | Expand `{{SKILL_ROOT}}`, flag `supersedes` conflicts, bridge team skills via `skills.json` |
-| **Sync Safety Hooks (`PreToolUse`)** | `Native` | `Adapted` | `Native` | `Adapted` | Auto-expand `Bash\|PowerShell` on Windows; wrap AGY hooks (`exit 2` → `exit 0 {"decision":"deny"}`) |
+| **Sync Safety Hooks (`PreToolUse`)** | `Native` | `Adapted` | `Adapted` | `Native` | Auto-expand `Bash\|PowerShell` on Windows; wrap AGY hooks (`exit 2` → `exit 0 {"decision":"deny"}`) |
 | **Async `Stop` Hooks** | `Native` | `Emulated` | `Emulated` | `Emulated` | Explicit yellow warning; prevent blocking synchronous turn loops |
-| **Subagents & `model_tier`** | `Native` | `Adapted` | `Emulated` | `Adapted` | Explicit tier mapping; fail compilation on unregistered model names |
+| **Subagents & `model_tier`** | `Native` | `Adapted` | `Adapted` | `Emulated` | Explicit tier mapping; fail compilation on unregistered model names |
 | **MCP (`launch` vs `attach_endpoint`)** | `Native` | `Adapted` | `Native` | `Native` | JSON/TOML conversion + local CDP port vs global browser plugin conflict detection |
 | **Live `statusLine`** | `Native` | `Unsupported` | `Unsupported` | `Unsupported` | Explicit red `Unsupported` report (no silent drop) |
+| **Headless Trace Eval (`stream-json`)** | `Native` | `Native` | `Native` (`agy -p`) | `Legacy` | First-class runners for Claude / Codex / Antigravity (`agy`), plus Legacy Gemini CLI |
 
 ---
 
@@ -96,7 +97,7 @@ agentport init [--dir <path>]
 agentport sync --profile <dir> [--targets claude,codex,gemini,antigravity] [--dry-run | --apply]
 agentport rollback --snapshot <id>
 agentport dlp-check <path> [--env-private <file>] [--blocklist <file>] [--allowlist <file>]
-agentport eval [--suite smoke|core] [--cases <dir>] [--profile <dir>] [--targets codex,claude,gemini] [--dry-run-mock] [--export-promptfoo <file>] [--json]
+agentport eval [--suite smoke|core] [--cases <dir>] [--profile <dir>] [--targets claude,codex,antigravity] [--dry-run-mock] [--export-promptfoo <file>] [--json]
 agentport ui [--port <n>] [--no-open] [--workspace <dir>] [--profile <dir>]
 ```
 
@@ -110,7 +111,7 @@ agentport/
 │   ├── core/          # CAP Zod schema, 24 KB rule budget & hijack checker, 5-layer DLP, manifest & rollback, shared REST/SSE API types
 │   ├── adapters/      # TargetAdapter interface, 4 client compilers, agy-hook-wrapper.mjs, degradation matrix, read-only scanner
 │   ├── ingestor/      # Read-only ~/.claude / Auto-Memory / Git commit miners, DLP clustering, fail-closed L1/L2 approver
-│   ├── eval/          # 3-client headless JSONL parsers & runners, out-of-repo blinded sandboxes, 4-layer grader (Fail-to-Pass), Promptfoo exporter
+│   ├── eval/          # First-class Claude / Codex / Antigravity (agy) + Legacy Gemini headless JSONL parsers & runners, out-of-repo blinded sandboxes, 4-layer grader (Fail-to-Pass), Promptfoo exporter
 │   ├── server/        # 4-layer hardened Hono local daemon, SSE event bus, static SPA hosting
 │   ├── web/           # Vite + React 18 + Tailwind v4 5-view local workbench (Scan, Ingest, Sync Topology+Diff, Eval Matrix, Trace Replay)
 │   └── cli/           # Unified CLI entrypoint (preflight, scan, ingest, init, sync, rollback, dlp-check, eval, ui)

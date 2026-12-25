@@ -21,7 +21,7 @@ export interface CliProbeResult {
     | 'pnpm';
   command: string;
   installed: boolean;
-  installSource?: 'path' | 'env' | 'msix-appx';
+  installSource?: 'path' | 'env' | 'msix-appx' | 'local-bin';
   resolvedPath?: string;
   version?: string;
   authStatus: AuthStatus;
@@ -165,6 +165,44 @@ function probeCodexAuth(
   return 'unauthenticated';
 }
 
+function resolveAgyLocalBinary(homeDir: string): string | null {
+  const candidates: string[] = [];
+  if (process.platform === 'win32') {
+    if (process.env.LOCALAPPDATA) {
+      candidates.push(
+        path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe'),
+      );
+    }
+    candidates.push(
+      path.join(homeDir, 'AppData', 'Local', 'agy', 'bin', 'agy.exe'),
+    );
+  } else {
+    candidates.push(
+      path.join(homeDir, '.local', 'bin', 'agy'),
+      path.join(homeDir, 'bin', 'agy'),
+    );
+  }
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function probeAgyAuth(agyCmd: string, isExplicitPath: boolean): AuthStatus {
+  const statusRes = probeBinary(agyCmd, ['login', '--status'], isExplicitPath);
+  const combined = `${statusRes.stdout}\n${statusRes.stderr}`.toLowerCase();
+  if (statusRes.installed) {
+    if (
+      combined.includes('not signed in') ||
+      combined.includes('authentication required')
+    ) {
+      return 'unauthenticated';
+    }
+    return 'authenticated';
+  }
+  return 'unauthenticated';
+}
+
 export function runPreflight(options?: { homeDir?: string }): PreflightReport {
   const homeDir = options?.homeDir ?? os.homedir();
 
@@ -220,9 +258,48 @@ export function runPreflight(options?: { homeDir?: string }): PreflightReport {
     codexProbe.installed &&
     (codexAuth === 'authenticated' || codexAuth === 'custom-provider');
 
-  // 3. Gemini CLI & Antigravity CLI (`agy`)
+  // 3. Antigravity CLI (`agy`: env override -> PATH -> %LOCALAPPDATA%\agy\bin\agy.exe / ~/.local/bin/agy)
+  let agyProbe: { installed: boolean; version?: string } = { installed: false };
+  let agyInstallSource: CliProbeResult['installSource'];
+  let agyResolvedPath: string | undefined;
+  let agyExecCmd = 'agy';
+  let agyIsExplicit = false;
+
+  const envAgy = process.env.AGENTPORT_AGY_BIN;
+  if (envAgy && fs.existsSync(envAgy)) {
+    agyProbe = probeBinary(envAgy, ['--version'], true);
+    if (agyProbe.installed) {
+      agyInstallSource = 'env';
+      agyResolvedPath = envAgy;
+      agyExecCmd = envAgy;
+      agyIsExplicit = true;
+    }
+  }
+  if (!agyProbe.installed) {
+    agyProbe = probeBinary('agy', ['--version']);
+    if (agyProbe.installed) {
+      agyInstallSource = 'path';
+    }
+  }
+  if (!agyProbe.installed) {
+    const localAgy = resolveAgyLocalBinary(homeDir);
+    if (localAgy) {
+      agyProbe = probeBinary(localAgy, ['--version'], true);
+      if (agyProbe.installed) {
+        agyInstallSource = 'local-bin';
+        agyResolvedPath = localAgy;
+        agyExecCmd = localAgy;
+        agyIsExplicit = true;
+      }
+    }
+  }
+  const agyAuth: AuthStatus = agyProbe.installed
+    ? probeAgyAuth(agyExecCmd, agyIsExplicit)
+    : 'unauthenticated';
+  const agyHeadlessReady = agyProbe.installed && agyAuth === 'authenticated';
+
+  // 4. Legacy Gemini CLI & Toolchain
   const gemini = probeBinary('gemini', ['--version']);
-  const agy = probeBinary('agy', ['--version']);
   const git = probeBinary('git', ['--version']);
   const pnpm = probeBinary('pnpm', ['--version']);
 
@@ -263,6 +340,23 @@ export function runPreflight(options?: { homeDir?: string }): PreflightReport {
             : `Detected via ${codexInstallSource}, but not logged in and no custom model_provider configured.`,
     },
     {
+      id: 'antigravity',
+      command: 'agy',
+      installed: agyProbe.installed,
+      installSource: agyInstallSource,
+      resolvedPath: agyResolvedPath,
+      version: agyProbe.version,
+      authStatus: agyAuth,
+      headlessSupported: agyHeadlessReady,
+      headlessCommand:
+        'agy -p "<prompt>" --output-format stream-json --print-timeout 120s --dangerously-skip-permissions --no-server --effort low',
+      notes: !agyProbe.installed
+        ? 'Official agy CLI not found on PATH or %LOCALAPPDATA%\\agy\\bin\\agy.exe; static contract checks remain available.'
+        : agyHeadlessReady
+          ? `Detected via ${agyInstallSource}; official agy stream-json headless mode ready.`
+          : `Detected via ${agyInstallSource}, but unauthenticated (run "agy login").`,
+    },
+    {
       id: 'gemini-cli',
       command: 'gemini',
       installed: gemini.installed,
@@ -272,21 +366,8 @@ export function runPreflight(options?: { homeDir?: string }): PreflightReport {
       headlessSupported: gemini.installed,
       headlessCommand: 'gemini -p "<prompt>" --output-format stream-json',
       notes: gemini.installed
-        ? 'Native stream-json headless mode available.'
-        : 'Not installed on PATH.',
-    },
-    {
-      id: 'antigravity',
-      command: 'agy',
-      installed: agy.installed,
-      installSource: agy.installed ? 'path' : undefined,
-      version: agy.version,
-      authStatus: agy.installed ? 'unknown' : 'not-applicable',
-      headlessSupported: agy.installed,
-      headlessCommand: 'agy -p "<prompt>"',
-      notes: agy.installed
-        ? 'Standalone agy CLI detected; supports non-interactive -p mode and static contract checks.'
-        : 'Standalone agy CLI not installed locally; validated via static contract checks (24 KB budget, camelCase protojson hook wrapper, skills.json).',
+        ? 'Legacy compatibility target (native stream-json headless available; prefer official Antigravity agy CLI).'
+        : 'Legacy compatibility target; not installed on PATH (prefer official Antigravity agy CLI).',
     },
     {
       id: 'git',

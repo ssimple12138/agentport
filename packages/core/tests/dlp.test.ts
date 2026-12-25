@@ -310,4 +310,54 @@ describe('Five-Layer Fail-Closed DLP Engine', () => {
     expect(result.redactedText).toContain('<HOME>');
     expect(result.redactionCount).toBeGreaterThanOrEqual(6);
   });
+
+  it('15. does not false-positive high-entropy-secret on long Chinese error prose or pipe-delimited regex patterns', async () => {
+    const dir = await makeTempDir('agentport-dlp-no-fp-');
+    await fs.writeFile(
+      path.join(dir, 'rules-and-regex.yaml'),
+      [
+        '# 中文报错与规则长句（含英文标识符、数字与标点）',
+        'message: "PowerShell5.1下禁止用Set-Content写入中文UTF-8源码或Markdown文件导致字节损坏和乱码报错"',
+        'detail: "遇到跨进程序列化断连且不可重试错误时请确保显式上抛原始错误对象TransportError_v1而非静默返回null"',
+        'note: "在Windows环境下使用UTF-8无BOM编码读取中文文档会导致第1行出现乱码字符请立即核对EF-BB-BF字节头"',
+        '# 正则表达式与路径特征',
+        'forbid_pattern: "Set-Content|Out-File|WriteAllText|AppendAllText|UTF8Encoding_v2"',
+        'boundary_pattern: "(?:mock\\\\.module|vi\\\\.mock|jest\\\\.mock)\\\\([^)]*ipc-bridge|useIpc\\\\s*:\\\\s*false|new\\\\s+TransportError\\\\("',
+        'ps51_pattern: "^(?!\\\\s*#)[^\\\\r\\\\n]*(?:&&|\\\\|\\\\||\\\\bSet-Content\\\\b)"',
+        'source_path: "packages/web/src/views/SyncView.tsx"',
+        'tailwind_cls: "border-emerald-500/35 bg-sky-500/12"',
+      ].join('\n'),
+      'utf8',
+    );
+    const res = await scanDlp(dir);
+    expect(res.findings).toEqual([]);
+    expect(res.blockedCount).toBe(0);
+    expect(res.passed).toBe(true);
+  });
+
+  it('16. still catches ASCII high-entropy secrets, JWTs, API keys, and .env.private leaks even adjacent to Chinese prose or regex pipes', async () => {
+    const dir = await makeTempDir('agentport-dlp-still-catch-');
+    const asciiToken = 'aB3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY';
+    const fakeJwt =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IlRlc3RVc2VyIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
+    const privateVal = 'vault-alpha-7788';
+    await fs.writeFile(
+      path.join(dir, 'mixed.md'),
+      [
+        `中文说明紧贴随机令牌：${asciiToken}请勿提交`,
+        `regexPipeBypass: foo|${asciiToken}|bar`,
+        `bearer: ${fakeJwt}`,
+        `encodedB64: ${Buffer.from(privateVal, 'utf8').toString('base64')}`,
+      ].join('\n'),
+      'utf8',
+    );
+    const res = await scanDlp(dir, {
+      envPrivateValues: { VAULT_ALPHA: privateVal },
+    });
+    expect(res.passed).toBe(false);
+    const ruleIds = new Set(res.findings.map((f) => f.ruleId));
+    expect(ruleIds.has('high-entropy-secret')).toBe(true);
+    expect(ruleIds.has('secret-bearer-jwt')).toBe(true);
+    expect(ruleIds.has('dynamic-env-private-match')).toBe(true);
+  });
 });

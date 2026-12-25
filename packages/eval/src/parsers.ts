@@ -77,8 +77,16 @@ export function estimateCostUsd(
   override?: { input: number; cachedInput?: number; output: number },
 ): number {
   const rates = override ?? DEFAULT_PRICING_PER_MILLION[target];
-  const cached = Math.min(usage.cachedInputTokens ?? 0, usage.inputTokens);
-  const uncachedInput = Math.max(0, usage.inputTokens - cached);
+  // Antigravity (`agy`) reports `cache_read_tokens` separately from `input_tokens`
+  // (`total_tokens === input_tokens + output_tokens`, with cache reads billed in addition).
+  const cached =
+    target === 'antigravity'
+      ? Math.max(0, usage.cachedInputTokens ?? 0)
+      : Math.min(usage.cachedInputTokens ?? 0, usage.inputTokens);
+  const uncachedInput =
+    target === 'antigravity'
+      ? Math.max(0, usage.inputTokens)
+      : Math.max(0, usage.inputTokens - cached);
   const cachedRate = rates.cachedInput ?? rates.input * 0.2;
   const cost =
     (uncachedInput * rates.input +
@@ -163,10 +171,12 @@ export function detectExplicitSkillRead(input: {
   if (CONTENT_READ_TOOLS.has(lowerTool)) {
     const candidatePath =
       input.filePath ||
+      (typeof input.args?.Path === 'string' && input.args.Path) ||
       (typeof input.args?.file_path === 'string' && input.args.file_path) ||
       (typeof input.args?.path === 'string' && input.args.path) ||
       (typeof input.args?.filePath === 'string' && input.args.filePath) ||
       (typeof input.args?.AbsolutePath === 'string' && input.args.AbsolutePath) ||
+      (typeof input.args?.TargetFile === 'string' && input.args.TargetFile) ||
       '';
     if (!candidatePath) return [];
     const normalized = candidatePath.replace(/\\/g, '/');
@@ -1157,6 +1167,407 @@ export function parseGeminiStreamJson(
     toolCalls,
     events,
     finalOutput: assistantChunks.join(''),
+    gitDiff: meta.gitDiff,
+    usage,
+    outboundDlpRedacted: false,
+    dlpRedactionCount: 0,
+  };
+
+  return redactTrace(rawTrace, meta.dlpOptions);
+}
+
+/**
+ * Parses official Antigravity CLI (`agy -p "..." --output-format stream-json`) NDJSON output.
+ * Matches verified `agy 1.6.4` protocol:
+ * - Top-level discriminator `event`: `"init"` | `"step_update"` | `"result"`.
+ * - No `tool_call_id`: correlates `ACTIVE` / `DONE` tool steps strictly by `(conversation_id, step_index)`.
+ * - `init.tools` advertises `view_file` while executed tool steps emit `tool_name: "read_file"` with `parameters.Path`.
+ * - Explicit `read_file` targeting `<skill>/SKILL.md` (with `status === 'completed'`) normalizes as `skill_file_read`;
+ *   directory/glob tools (`list_dir`, `find_by_name`) and failed calls are rejected.
+ * - `usage`: `total_tokens === input_tokens + output_tokens` (`thinking_tokens` inside `output_tokens`,
+ *   `cache_read_tokens` tracked separately from `input_tokens`; no native `cost` field).
+ * - Success requires `exitCode === 0 && result.status === "SUCCESS"`.
+ */
+export function parseAgyStreamJson(
+  jsonl: string,
+  meta: TraceParseMeta,
+): NormalizedTrace {
+  const events: NormalizedTraceEvent[] = [];
+  const toolCalls: NormalizedToolCall[] = [];
+  const toolCallByKey = new Map<string, NormalizedToolCall>();
+  const skillActivations: NormalizedSkillActivation[] = [];
+  const agentStepTextByKey = new Map<string, string>();
+  const streamedChunks: string[] = [];
+
+  let seq = 0;
+  let rootConversationId: string | undefined;
+  let resultStatus: string | undefined;
+  let resultResponse: string | undefined;
+  let resultDurationMs: number | undefined;
+  let sawResultUsage = false;
+  let sawError = false;
+  let errorMessage: string | undefined;
+
+  const usage: NormalizedUsage = {
+    inputTokens: 0,
+    cachedInputTokens: 0,
+    outputTokens: 0,
+    reasoningTokens: 0,
+    totalTokens: 0,
+  };
+  const fallbackStepUsage: NormalizedUsage = {
+    inputTokens: 0,
+    cachedInputTokens: 0,
+    outputTokens: 0,
+    reasoningTokens: 0,
+    totalTokens: 0,
+  };
+
+  for (const { obj } of safeJsonParseLines(jsonl)) {
+    if (!obj) continue;
+    const eventName = asString(obj.event) ?? asString(obj.type);
+
+    if (eventName === 'init') {
+      rootConversationId = asString(obj.conversation_id) ?? rootConversationId;
+      const initPayload = asRecord(obj.init) ?? obj;
+      const model = asString(initPayload.model);
+      const toolsCount = Array.isArray(initPayload.tools)
+        ? initPayload.tools.length
+        : 0;
+      const permissionMode = asString(initPayload.permission_mode);
+      events.push({
+        seq: ++seq,
+        timestampMs: 0,
+        kind: 'init',
+        summary: `Antigravity init (model=${model ?? 'default'}, mode=${permissionMode ?? 'unknown'}, tools=${toolsCount})`,
+        detail: {
+          conversationId: rootConversationId,
+          model,
+          permissionMode,
+          toolsCount,
+          cwd: asString(initPayload.cwd),
+        },
+      });
+      continue;
+    }
+
+    if (eventName === 'hook' || eventName === 'hook_event') {
+      const decision =
+        asString(obj.decision) ?? asString(asRecord(obj.output)?.decision);
+      const blocked =
+        decision === 'deny' ||
+        decision === 'block' ||
+        obj.exit_code === 2 ||
+        obj.blocked === true;
+      events.push({
+        seq: ++seq,
+        timestampMs: 0,
+        kind: 'hook_event',
+        summary: `Antigravity hook ${asString(obj.hookEventName) ?? asString(obj.event_name) ?? 'event'}${blocked ? ' [BLOCKED]' : ''}`,
+        detail: { decision, blocked, reason: asString(obj.reason) },
+      });
+      continue;
+    }
+
+    if (eventName === 'step_update') {
+      const su = asRecord(obj.step_update);
+      if (!su) continue;
+      const convId =
+        asString(su.conversation_id) ?? rootConversationId ?? 'default';
+      const stepIndex =
+        typeof su.step_index === 'number' ? su.step_index : seq + 1;
+      const stepKey = `${convId}:${stepIndex}`;
+      const state = asString(su.state) ?? '';
+      const stepType = asString(su.step_type) ?? '';
+      const stepDurationMs =
+        typeof su.duration_seconds === 'number'
+          ? Math.round(su.duration_seconds * 1000)
+          : undefined;
+
+      if (stepType === 'agent_response') {
+        const delta = asString(su.text_delta);
+        if (delta) {
+          streamedChunks.push(delta);
+          agentStepTextByKey.set(
+            stepKey,
+            (agentStepTextByKey.get(stepKey) ?? '') + delta,
+          );
+        }
+        if (state === 'DONE') {
+          const stepUsage = asRecord(su.usage);
+          if (stepUsage) {
+            const inTok = asNumber(stepUsage.input_tokens);
+            const outTok = asNumber(stepUsage.output_tokens);
+            fallbackStepUsage.inputTokens += inTok;
+            fallbackStepUsage.cachedInputTokens =
+              (fallbackStepUsage.cachedInputTokens ?? 0) +
+              asNumber(stepUsage.cache_read_tokens);
+            fallbackStepUsage.outputTokens += outTok;
+            fallbackStepUsage.reasoningTokens =
+              (fallbackStepUsage.reasoningTokens ?? 0) +
+              asNumber(stepUsage.thinking_tokens);
+            fallbackStepUsage.totalTokens +=
+              asNumber(stepUsage.total_tokens) || inTok + outTok;
+          }
+          const fullStepText = (agentStepTextByKey.get(stepKey) ?? '').trim();
+          if (fullStepText) {
+            events.push({
+              seq: ++seq,
+              timestampMs: stepDurationMs ?? 0,
+              kind: 'assistant_message',
+              summary: summarizeOutput(fullStepText, 180) ?? '',
+              detail: { stepIndex, durationMs: stepDurationMs },
+            });
+          } else {
+            events.push({
+              seq: ++seq,
+              timestampMs: stepDurationMs ?? 0,
+              kind: 'reasoning',
+              summary: `Antigravity reasoning step #${stepIndex}`,
+              detail: {
+                stepIndex,
+                durationMs: stepDurationMs,
+                thinkingTokens: stepUsage
+                  ? asNumber(stepUsage.thinking_tokens)
+                  : undefined,
+              },
+            });
+          }
+        }
+        continue;
+      }
+
+      if (stepType === 'tool') {
+        const toolInfo = asRecord(su.tool_info) ?? {};
+        const toolName =
+          asString(su.tool_name) ?? asString(toolInfo.name) ?? 'unknown';
+        const parameters = asRecord(toolInfo.parameters) ?? {};
+        const output = asString(toolInfo.output);
+        const toolErrObj = asRecord(toolInfo.error);
+        const toolErrType = asString(toolErrObj?.type);
+        const toolErrMsg =
+          asString(toolErrObj?.message) ??
+          (typeof toolInfo.error === 'string' ? toolInfo.error : undefined);
+
+        const command =
+          asString(parameters.CommandLine) ??
+          asString(parameters.command) ??
+          asString(parameters.cmd);
+        const filePath =
+          asString(parameters.Path) ??
+          asString(parameters.AbsolutePath) ??
+          asString(parameters.TargetFile) ??
+          asString(parameters.file_path) ??
+          asString(parameters.path);
+
+        const isBlocked =
+          Boolean(
+            toolErrType &&
+              /(?:deny|denied|block|blocked|permission)/i.test(toolErrType),
+          ) ||
+          HOOK_BLOCK_TEXT_REGEX.test(output ?? '') ||
+          HOOK_BLOCK_TEXT_REGEX.test(toolErrMsg ?? '');
+        const isErr = Boolean(toolErrObj || toolErrMsg);
+
+        const mappedStatus: NormalizedToolCall['status'] =
+          state === 'ACTIVE'
+            ? 'in_progress'
+            : isBlocked
+              ? 'blocked'
+              : isErr
+                ? 'failed'
+                : 'completed';
+
+        let tc = toolCallByKey.get(stepKey);
+        if (!tc) {
+          tc = {
+            id: stepKey,
+            name: toolName,
+            args: parameters,
+            command,
+            outputSummary: summarizeOutput(output ?? toolErrMsg),
+            exitCode:
+              state === 'DONE' ? (isErr || isBlocked ? 1 : 0) : undefined,
+            status: mappedStatus,
+            durationMs: stepDurationMs,
+          };
+          toolCalls.push(tc);
+          toolCallByKey.set(stepKey, tc);
+        } else {
+          tc.name = toolName || tc.name;
+          if (Object.keys(parameters).length > 0) tc.args = parameters;
+          if (command) tc.command = command;
+          tc.status = mappedStatus;
+          if (stepDurationMs !== undefined) tc.durationMs = stepDurationMs;
+          if (output !== undefined || toolErrMsg !== undefined) {
+            tc.outputSummary = summarizeOutput(output ?? toolErrMsg);
+          }
+          if (state === 'DONE') {
+            tc.exitCode = isErr || isBlocked ? 1 : 0;
+          }
+        }
+
+        events.push({
+          seq: ++seq,
+          timestampMs: stepDurationMs ?? 0,
+          kind:
+            state === 'ACTIVE'
+              ? 'tool_call'
+              : isBlocked
+                ? 'hook_event'
+                : 'tool_result',
+          summary:
+            state === 'ACTIVE'
+              ? command
+                ? `${toolName}: ${command.slice(0, 140)}`
+                : filePath
+                  ? `${toolName}: ${filePath}`
+                  : toolName
+              : isBlocked
+                ? `Hook blocked ${toolName} (${stepKey})`
+                : `${toolName} ${mappedStatus}${output ? `: ${output.slice(0, 100)}` : ''}`,
+          detail: {
+            id: stepKey,
+            stepIndex,
+            name: toolName,
+            command,
+            filePath,
+            status: mappedStatus,
+            blocked: isBlocked || undefined,
+            error: toolErrMsg,
+          },
+        });
+
+        if (state === 'DONE' && mappedStatus === 'completed') {
+          const detected = detectExplicitSkillRead({
+            toolName,
+            command,
+            filePath,
+            args: parameters,
+            exitCode: 0,
+            status: 'completed',
+          });
+          skillActivations.push(...detected);
+        }
+      }
+      continue;
+    }
+
+    if (eventName === 'result') {
+      const resPayload = asRecord(obj.result) ?? obj;
+      resultStatus = asString(resPayload.status);
+      resultResponse = asString(resPayload.response);
+      if (typeof resPayload.duration_seconds === 'number') {
+        resultDurationMs = Math.round(resPayload.duration_seconds * 1000);
+      }
+      if (resultStatus && resultStatus !== 'SUCCESS') {
+        sawError = true;
+        const errField = resPayload.error;
+        errorMessage =
+          asString(asRecord(errField)?.message) ??
+          asString(errField) ??
+          resultResponse ??
+          `Antigravity CLI returned status=${resultStatus}`;
+      }
+      const u = asRecord(resPayload.usage);
+      if (u) {
+        sawResultUsage = true;
+        const input = asNumber(u.input_tokens);
+        const cacheRead = asNumber(u.cache_read_tokens);
+        const output = asNumber(u.output_tokens);
+        const thinking = asNumber(u.thinking_tokens);
+        usage.inputTokens = input;
+        usage.cachedInputTokens = cacheRead;
+        usage.outputTokens = output;
+        usage.reasoningTokens = thinking;
+        usage.totalTokens = asNumber(u.total_tokens) || input + output;
+      }
+      events.push({
+        seq: ++seq,
+        timestampMs: resultDurationMs ?? meta.durationMs,
+        kind: sawError ? 'error' : 'result',
+        summary: sawError
+          ? `Antigravity result error (status=${resultStatus ?? 'unknown'}): ${errorMessage ?? ''}`
+          : `Antigravity result SUCCESS (turns=${asNumber(resPayload.num_turns)}, totalTokens=${usage.totalTokens})`,
+        detail: {
+          status: resultStatus,
+          numTurns: asNumber(resPayload.num_turns),
+          durationMs: resultDurationMs,
+        },
+      });
+      continue;
+    }
+
+    if (eventName === 'error') {
+      sawError = true;
+      errorMessage =
+        asString(obj.message) ??
+        asString(obj.error) ??
+        'Antigravity stream error';
+      events.push({
+        seq: ++seq,
+        timestampMs: meta.durationMs,
+        kind: 'error',
+        summary: errorMessage,
+      });
+    }
+  }
+
+  if (!sawResultUsage) {
+    usage.inputTokens = fallbackStepUsage.inputTokens;
+    usage.cachedInputTokens = fallbackStepUsage.cachedInputTokens;
+    usage.outputTokens = fallbackStepUsage.outputTokens;
+    usage.reasoningTokens = fallbackStepUsage.reasoningTokens;
+    usage.totalTokens = fallbackStepUsage.totalTokens;
+  }
+
+  for (const tc of toolCalls) {
+    if (tc.status === 'in_progress') {
+      tc.status =
+        meta.exitCode === 0 && !sawError && resultStatus !== 'ERROR'
+          ? 'completed'
+          : 'failed';
+    }
+  }
+
+  const effectiveExitCode =
+    meta.terminatedAfterCompletion && !sawError && resultStatus === 'SUCCESS'
+      ? 0
+      : meta.exitCode;
+  const finalOutput = resultResponse ?? streamedChunks.join('');
+  const success =
+    effectiveExitCode === 0 &&
+    !sawError &&
+    (resultStatus === 'SUCCESS' ||
+      (resultStatus === undefined && Boolean(finalOutput.trim())));
+
+  usage.estimatedCostUsd = estimateCostUsd(
+    'antigravity',
+    usage,
+    meta.pricingPerMillion,
+  );
+
+  const rawTrace: NormalizedTrace = {
+    runId: meta.runId,
+    caseId: meta.caseId,
+    target: 'antigravity',
+    variant: meta.variant,
+    repeatIndex: meta.repeatIndex,
+    startedAt: meta.startedAt,
+    finishedAt: meta.finishedAt,
+    durationMs:
+      resultDurationMs && resultDurationMs > 0
+        ? Math.max(meta.durationMs, resultDurationMs)
+        : meta.durationMs,
+    exitCode: effectiveExitCode,
+    success,
+    errorMessage: success
+      ? undefined
+      : errorMessage ?? summarizeOutput(meta.stderr, 300),
+    skillActivations: dedupeSkillActivations(skillActivations),
+    toolCalls,
+    events,
+    finalOutput,
     gitDiff: meta.gitDiff,
     usage,
     outboundDlpRedacted: false,

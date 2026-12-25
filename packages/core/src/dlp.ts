@@ -330,8 +330,41 @@ function hasMixedCharClasses(token: string): boolean {
   if (/[a-z]/.test(token)) classes += 1;
   if (/[A-Z]/.test(token)) classes += 1;
   if (/[0-9]/.test(token)) classes += 1;
-  if (/[-_/+=$@#!]/.test(token)) classes += 1;
+  if (/[-_/+=$@#!%^&*~]/.test(token)) classes += 1;
   return classes >= 3;
+}
+
+function isLikelyNonSecretAsciiToken(token: string): boolean {
+  // Ignore pure 40-char git SHA or 64-char SHA-256 hex digests
+  if (/^[0-9a-f]{40}$|^[0-9a-f]{64}$/i.test(token)) return true;
+  // Ignore obvious kebab-case, SCREAMING_SNAKE, lower_snake, or plain ASCII words
+  if (
+    /^[a-z0-9-]+$/.test(token) ||
+    /^[A-Z0-9_]+$/.test(token) ||
+    /^[a-z0-9_]+$/.test(token) ||
+    /^[A-Za-z]+$/.test(token)
+  ) {
+    return true;
+  }
+  // Ignore URLs, multi-segment filesystem paths, scoped packages / single-slash path identifiers,
+  // and Tailwind opacity utility classes (e.g. border-emerald-500/35)
+  if (
+    /^https?:\/\//i.test(token) ||
+    /[\\/].*[\\/]/.test(token) ||
+    /^@?[a-z][a-z0-9_-]*\/[A-Za-z][A-Za-z0-9_-]*$/.test(token) ||
+    /^[a-z][a-z0-9-]*\/[0-9]{1,3}$/.test(token)
+  ) {
+    return true;
+  }
+  // Ignore query strings (a=1&b=2) and multi-escape URL-encoded runs (decoded in step 6)
+  if (/[A-Za-z0-9_-]+=[^&]*&[A-Za-z0-9_-]+=/.test(token)) return true;
+  if (/(?:%[0-9A-Fa-f]{2}){2,}/.test(token)) return true;
+  // Ignore anchored regex identifiers (^...$) and code/regex operator sequences
+  if (/^\^[A-Za-z0-9_-]+\$$/.test(token)) return true;
+  if (/(?:&&|===|!==|==|!=|<=|>=|=>|->|\+\+|--|\/\/|\/\*|\*\/)/.test(token)) {
+    return true;
+  }
+  return false;
 }
 
 function isMostlyPrintableText(text: string): boolean {
@@ -545,31 +578,33 @@ function scanTextPayload(
       }
     }
 
-    // 5. High-entropy standalone token detection (catches arbitrary high-entropy secrets)
-    const tokenRegex = /(?<![^\s"'`<>()[\]{},;:])[^\s"'`<>()[\]{},;:]{24,128}(?![^\s"'`<>()[\]{},;:])/g;
+    // 5. High-entropy standalone ASCII secret candidate detection
+    // Restricted strictly to contiguous ASCII key-like segments so non-ASCII/CJK prose,
+    // `|`-delimited regex alternations, backslash escapes, and dotted code chains never false-positive.
+    const tokenRegex =
+      /(?<![A-Za-z0-9+/=_~!@#$%^&*-])[A-Za-z0-9+/=_~!@#$%^&*-]{20,128}(?![A-Za-z0-9+/=_~!@#$%^&*-])/g;
     let tokMatch: RegExpExecArray | null;
     while ((tokMatch = tokenRegex.exec(lineText)) !== null) {
       let token = tokMatch[0];
       if (!token) continue;
+      const prefix2 = lineText.slice(
+        Math.max(0, tokMatch.index - 2),
+        tokMatch.index,
+      );
+      if (prefix2 === '${' || prefix2 === '{{') continue;
       // Strip common surrounding key= prefix if present (inspect RHS)
       const eqPos = token.indexOf('=');
-      if (eqPos > 0 && eqPos < token.length - 12 && !token.endsWith('=')) {
+      if (
+        eqPos > 0 &&
+        eqPos < token.length - 12 &&
+        /^[A-Za-z_][A-Za-z0-9_-]*$/.test(token.slice(0, eqPos))
+      ) {
         token = token.slice(eqPos + 1);
       }
-      if (token.length < 24) continue;
+      if (token.length < 20) continue;
+      if (/[^\x21-\x7e]/.test(token)) continue;
       if (isLikelyPlaceholder(token)) continue;
-      // Ignore URLs and filesystem paths
-      if (/^https?:\/\//i.test(token) || /[\\/].*[\\/]/.test(token)) continue;
-      // Ignore pure hex SHA-256 hashes (64 hex chars) or standard git commit hashes (40 hex) unless caught elsewhere
-      if (/^[0-9a-f]{40}$|^[0-9a-f]{64}$/i.test(token)) continue;
-      // Ignore obvious kebab-case, SCREAMING_SNAKE, or dotted code identifier chains (e.g. process.env.FOO_BAR)
-      if (
-        /^[a-z0-9-]+$/.test(token) ||
-        /^[A-Z0-9_]+$/.test(token) ||
-        /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+$/.test(token)
-      ) {
-        continue;
-      }
+      if (isLikelyNonSecretAsciiToken(token)) continue;
       if (!hasMixedCharClasses(token)) continue;
 
       const entropy = shannonEntropy(token);
