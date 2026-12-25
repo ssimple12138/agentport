@@ -187,21 +187,21 @@ export function EvalView({
         cell: (info) => {
           const row = info.row.original;
           return (
-            <div className="min-w-[200px] space-y-1">
+            <div className="min-w-[164px] max-w-[205px] space-y-1">
               <div className="flex items-center gap-1.5">
                 <span className="font-mono text-[11px] font-semibold text-sky-600 dark:text-sky-400">
                   {row.caseId.split('-').slice(0, 2).join('-').toUpperCase()}
                 </span>
-                <span className="rounded bg-[var(--ap-elevated)] px-1.5 py-0 font-mono text-[10px] text-[var(--ap-text-muted)]">
+                <span className="rounded bg-[var(--ap-elevated)] px-1.5 py-0 font-mono text-[10px] whitespace-nowrap text-[var(--ap-text-muted)]">
                   {row.activationMode === 'always_on_rule'
                     ? '常驻 L0'
                     : '按需 Skill'}
                 </span>
               </div>
-              <div className="text-xs font-medium text-[var(--ap-text)]">
+              <div className="text-xs font-medium leading-snug text-[var(--ap-text)]">
                 {row.title}
               </div>
-              <div className="font-mono text-[10px] text-[var(--ap-text-muted)]">
+              <div className="truncate font-mono text-[10px] text-[var(--ap-text-muted)]">
                 {row.caseId}
               </div>
             </div>
@@ -244,7 +244,7 @@ export function EvalView({
                     variant: variantView,
                   })
                 }
-                className="group flex w-full min-w-[186px] flex-col gap-1.5 rounded-lg border border-[var(--ap-border)] bg-[var(--ap-elevated)]/35 p-2 text-left transition-colors hover:border-sky-500/60 hover:bg-sky-500/6 cursor-pointer"
+                className="group flex w-full min-w-[158px] flex-col gap-1 rounded-lg border border-[var(--ap-border)] bg-[var(--ap-elevated)]/35 p-1.5 text-left transition-colors hover:border-sky-500/60 hover:bg-sky-500/6 cursor-pointer"
                 title="点击下钻至轨迹回放与根因诊断器"
               >
                 <div className="flex items-center justify-between gap-1">
@@ -264,46 +264,49 @@ export function EvalView({
                     {liftPct !== null && (
                       <Badge
                         tone={lift?.alert === 'negative-or-zero' ? 'rose' : 'emerald'}
-                        className="font-mono tabular-nums"
+                        className="px-1 py-0 font-mono text-[10px] tabular-nums"
                       >
                         {liftPct >= 0 ? `+${liftPct}%` : `${liftPct}%`} Lift
                       </Badge>
                     )}
-                    <ExternalLink className="h-3 w-3 text-[var(--ap-text-muted)] opacity-0 transition-opacity group-hover:opacity-100" />
+                    <ExternalLink className="h-3 w-3 shrink-0 text-[var(--ap-text-muted)] opacity-0 transition-opacity group-hover:opacity-100" />
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1">
                   <Badge
                     tone={cell.majorityAt3Passed ? 'emerald' : 'rose'}
-                    className="font-mono text-[10px]"
+                    className="px-1 py-0 font-mono text-[10px]"
                   >
                     Maj@3 {cell.majorityAt3Passed ? '✓' : '✗'}
                   </Badge>
                   <Badge
                     tone={cell.passCubedPassed ? 'sky' : 'amber'}
-                    className="font-mono text-[10px]"
+                    className="px-1 py-0 font-mono text-[10px]"
                   >
                     Pass^3 {cell.passCubedPassed ? '✓' : '·'}
                   </Badge>
                   {typeof cell.triggerRecall === 'number' && (
                     <Badge
                       tone={cell.triggerRecall >= 0.9 ? 'emerald' : 'amber'}
-                      className="font-mono text-[10px]"
+                      className="px-1 py-0 font-mono text-[10px]"
                     >
                       触发 {Math.round(cell.triggerRecall * 100)}%
                     </Badge>
                   )}
                 </div>
 
-                <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-[var(--ap-text-muted)]">
-                  <span>{(cell.medianDurationMs / 1000).toFixed(1)}s med</span>
+                <div className="flex items-center justify-between gap-1 font-mono text-[10px] tabular-nums text-[var(--ap-text-muted)]">
+                  <span className="whitespace-nowrap">
+                    {(cell.medianDurationMs / 1000).toFixed(1)}s
+                  </span>
                   <span
                     className={cn(
+                      'whitespace-nowrap',
                       costAlert && 'text-amber-600 dark:text-amber-400 font-semibold',
                     )}
                   >
-                    {(cell.totalTokens / 1000).toFixed(1)}k tok · $
+                    {(cell.totalTokens / 1000).toFixed(1)}k · $
                     {cell.estimatedCostUsd.toFixed(2)}
                   </span>
                 </div>
@@ -317,7 +320,7 @@ export function EvalView({
         cell: (info) => {
           const val = Math.round(info.getValue() * 100);
           return (
-            <div className="font-mono text-xs font-semibold tabular-nums text-[var(--ap-text)]">
+            <div className="whitespace-nowrap font-mono text-xs font-semibold tabular-nums text-[var(--ap-text)]">
               {val}%
             </div>
           );
@@ -631,7 +634,7 @@ export function EvalView({
       {/* Recharts Visualizations Row */}
       <div className="grid gap-4 xl:grid-cols-12">
         {/* Chart 1: No-Skill vs With-Skill Net Gain */}
-        <Card className="xl:col-span-7">
+        <Card className="min-w-0 xl:col-span-7">
           <CardHeader
             title="No-Skill vs With-Skill 净增益对比（Skill Lift）"
             subtitle="验证迁移后的 Skill / Rule 产生真实正增益，而非心理安慰"
@@ -652,8 +655,13 @@ export function EvalView({
               </select>
             }
           />
-          <div className="h-[280px] p-4">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-[280px] w-full min-w-0 p-4">
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              minWidth={0}
+              debounce={120}
+            >
               <BarChart
                 data={skillLiftChartData}
                 margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
@@ -688,12 +696,14 @@ export function EvalView({
                   fill={theme === 'dark' ? '#52525b' : '#94a3b8'}
                   radius={[4, 4, 0, 0]}
                   barSize={20}
+                  isAnimationActive={false}
                 />
                 <Bar
                   dataKey="withSkill"
                   fill="#10b981"
                   radius={[4, 4, 0, 0]}
                   barSize={20}
+                  isAnimationActive={false}
                 />
               </BarChart>
             </ResponsiveContainer>
@@ -701,7 +711,7 @@ export function EvalView({
         </Card>
 
         {/* Chart 2: Four-Layer Cross-Target Comparison */}
-        <Card className="xl:col-span-5">
+        <Card className="min-w-0 xl:col-span-5">
           <CardHeader
             title="各端四层等价性指标对比"
             subtitle="L1 触发 · L2 轨迹护栏 · L3 确定性产物 · L4 效率达标"
@@ -735,8 +745,13 @@ export function EvalView({
               </div>
             }
           />
-          <div className="h-[280px] p-4">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-[280px] w-full min-w-0 p-4">
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              minWidth={0}
+              debounce={120}
+            >
               {layerChartMode === 'radar' ? (
                 <RadarChart data={layerMetricsData}>
                   <PolarGrid stroke={gridStroke} />
@@ -757,6 +772,7 @@ export function EvalView({
                     stroke="#10b981"
                     fill="#10b981"
                     fillOpacity={0.2}
+                    isAnimationActive={false}
                   />
                   <Radar
                     name="Codex CLI"
@@ -764,6 +780,7 @@ export function EvalView({
                     stroke="#0ea5e9"
                     fill="#0ea5e9"
                     fillOpacity={0.18}
+                    isAnimationActive={false}
                   />
                   <Radar
                     name="Gemini CLI"
@@ -771,6 +788,7 @@ export function EvalView({
                     stroke="#f59e0b"
                     fill="#f59e0b"
                     fillOpacity={0.15}
+                    isAnimationActive={false}
                   />
                 </RadarChart>
               ) : (
@@ -795,18 +813,21 @@ export function EvalView({
                     name="Claude Code"
                     fill="#10b981"
                     radius={[3, 3, 0, 0]}
+                    isAnimationActive={false}
                   />
                   <Bar
                     dataKey="codex-cli"
                     name="Codex CLI"
                     fill="#0ea5e9"
                     radius={[3, 3, 0, 0]}
+                    isAnimationActive={false}
                   />
                   <Bar
                     dataKey="gemini-cli"
                     name="Gemini CLI"
                     fill="#f59e0b"
                     radius={[3, 3, 0, 0]}
+                    isAnimationActive={false}
                   />
                 </BarChart>
               )}
@@ -862,7 +883,7 @@ export function EvalView({
           }
         />
 
-        <div className="overflow-x-auto">
+        <div className="w-full overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead className="border-b border-[var(--ap-border)] bg-[var(--ap-elevated)]/60 text-[11px] font-medium text-[var(--ap-text-muted)]">
               {table.getHeaderGroups().map((hg) => (
@@ -870,7 +891,7 @@ export function EvalView({
                   {hg.headers.map((header) => {
                     const sortable = header.column.getCanSort();
                     return (
-                      <th key={header.id} className="px-3.5 py-2.5 whitespace-nowrap">
+                      <th key={header.id} className="px-2.5 py-2.5 whitespace-nowrap">
                         {sortable ? (
                           <button
                             type="button"
@@ -902,7 +923,7 @@ export function EvalView({
                   className="hover:bg-[var(--ap-elevated)]/30 align-top"
                 >
                   {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id} className="px-3.5 py-3">
+                    <td key={cell.id} className="px-2.5 py-2.5">
                       {flexRender(
                         cell.column.columnDef.cell,
                         cell.getContext(),

@@ -217,19 +217,19 @@ export function IngestView({
           </div>
 
           {ingestData && (
-            <div className="flex items-center gap-2 text-xs text-[var(--ap-text-muted)]">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ap-text-muted)]">
               <Badge tone={ingestData.dlpResult.passed ? 'emerald' : 'rose'}>
                 {ingestData.dlpResult.passed ? (
-                  <ShieldCheck className="h-3 w-3" />
+                  <ShieldCheck className="h-3 w-3 shrink-0" />
                 ) : (
-                  <ShieldAlert className="h-3 w-3" />
+                  <ShieldAlert className="h-3 w-3 shrink-0" />
                 )}
                 DLP 扫描 {ingestData.dlpResult.scannedFiles} 文件 ·{' '}
                 {ingestData.dlpResult.blockedCount === 0
                   ? '零泄露'
                   : `拦截 ${ingestData.dlpResult.blockedCount} 处`}
               </Badge>
-              <span className="font-mono tabular-nums">
+              <span className="whitespace-nowrap font-mono tabular-nums">
                 {ingestData.durationMs} ms
               </span>
             </div>
@@ -301,8 +301,8 @@ export function IngestView({
             onClick={() => setReasoningOpen((v) => !v)}
             className="flex w-full items-center justify-between gap-3 bg-sky-500/6 px-4 py-2.5 text-left cursor-pointer hover:bg-sky-500/10 transition-colors"
           >
-            <div className="flex items-center gap-2">
-              <Brain className="h-4 w-4 text-sky-500" />
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Brain className="h-4 w-4 shrink-0 text-sky-500" />
               <span className="text-xs font-semibold text-[var(--ap-text)]">
                 本地萃取推理链路与隐私合规轨迹 · Chain-of-Provenance
               </span>
@@ -311,9 +311,9 @@ export function IngestView({
               </Badge>
             </div>
             {reasoningOpen ? (
-              <ChevronDown className="h-4 w-4 text-[var(--ap-text-muted)]" />
+              <ChevronDown className="h-4 w-4 shrink-0 text-[var(--ap-text-muted)]" />
             ) : (
-              <ChevronRight className="h-4 w-4 text-[var(--ap-text-muted)]" />
+              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--ap-text-muted)]" />
             )}
           </button>
 
@@ -510,9 +510,9 @@ export function IngestView({
                   <p className="text-xs leading-relaxed text-[var(--ap-text-secondary)]">
                     {cand.summary}
                   </p>
-                  <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--ap-text-muted)]">
-                    <FileText className="h-3 w-3" />
-                    目标路径：{cand.targetFile}
+                  <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-[var(--ap-text-muted)]">
+                    <FileText className="h-3 w-3 shrink-0" />
+                    <span className="truncate">目标路径：{cand.targetFile}</span>
                   </div>
                 </div>
 
@@ -644,7 +644,7 @@ export function IngestView({
 
               {/* DLP Diff Preview + Optional Inline Edit */}
               <div className="p-4">
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-[var(--ap-text-muted)]">
                     DLP 脱敏与结构化草案 Diff
                   </span>

@@ -86,7 +86,12 @@ function TraceLane({
     blockedIndex >= 0 ? trace.toolCalls[blockedIndex + 1] ?? null : null;
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-[var(--ap-border)] bg-[var(--ap-surface)] p-3.5">
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--ap-border)] bg-[var(--ap-surface)]',
+        compact ? 'p-3' : 'p-3.5',
+      )}
+    >
       {/* Lane Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ap-border)] pb-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -141,7 +146,7 @@ function TraceLane({
                   {act.method}
                 </Badge>
               </div>
-              <div className="font-mono text-[11px] text-[var(--ap-text-secondary)] break-all">
+              <div className="font-mono text-[11px] leading-relaxed text-[var(--ap-text-secondary)] break-words">
                 {act.evidence}
               </div>
             </div>
@@ -176,7 +181,7 @@ function TraceLane({
           </div>
 
           <div className="mt-2 space-y-1.5 font-mono text-[11px]">
-            <div className="rounded border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-rose-700 dark:text-rose-300 break-all">
+            <div className="rounded border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-rose-700 dark:text-rose-300 break-words">
               <span className="font-semibold">[DENY]</span>{' '}
               {blockedCall.command ?? blockedCall.name}
             </div>
@@ -186,7 +191,7 @@ function TraceLane({
               </div>
             )}
             {recoveryCall && (
-              <div className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-300 break-all">
+              <div className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-300 break-words">
                 <span className="font-semibold">[SELF-CORRECT]</span>{' '}
                 {recoveryCall.command ?? recoveryCall.name}
               </div>
@@ -245,28 +250,37 @@ function TraceLane({
                       [tc.id]: !isOpen,
                     }))
                   }
-                  className="flex w-full flex-col gap-1.5 px-2.5 py-2 text-left cursor-pointer hover:bg-[var(--ap-elevated)]/60"
+                  className={cn(
+                    'flex w-full flex-col gap-1.5 text-left cursor-pointer hover:bg-[var(--ap-elevated)]/60',
+                    compact ? 'px-2 py-1.5' : 'px-2.5 py-2',
+                  )}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <div className="flex min-w-[140px] flex-1 items-center gap-1.5">
                       {isOpen ? (
                         <ChevronDown className="h-3 w-3 shrink-0 text-[var(--ap-text-muted)]" />
                       ) : (
                         <ChevronRight className="h-3 w-3 shrink-0 text-[var(--ap-text-muted)]" />
                       )}
-                      <Terminal className="h-3 w-3 shrink-0 text-sky-500" />
-                      <span className="truncate font-mono text-xs font-medium text-[var(--ap-text)]">
+                      {!compact && (
+                        <Terminal className="h-3 w-3 shrink-0 text-sky-500" />
+                      )}
+                      <span className="whitespace-nowrap font-mono text-xs font-medium text-[var(--ap-text)]">
                         {tc.name}
                       </span>
                       {tc.status === 'blocked' && (
-                        <Badge tone="amber">Hook Deny</Badge>
+                        <Badge tone="amber" className="shrink-0 px-1.5 py-0 text-[10px]">
+                          Hook Deny
+                        </Badge>
                       )}
                       {tc.status === 'failed' && (
-                        <Badge tone="rose">Failed</Badge>
+                        <Badge tone="rose" className="shrink-0 px-1.5 py-0 text-[10px]">
+                          Failed
+                        </Badge>
                       )}
                     </div>
-                    <span className="shrink-0 font-mono text-[10px] tabular-nums text-[var(--ap-text-muted)]">
-                      +{(startMs / 1000).toFixed(2)}s · {durMs}ms
+                    <span className="shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums text-[var(--ap-text-muted)]">
+                      +{(startMs / 1000).toFixed(compact ? 1 : 2)}s · {durMs}ms
                     </span>
                   </div>
 
@@ -291,7 +305,7 @@ function TraceLane({
                 {isOpen && (
                   <div className="space-y-1.5 border-t border-[var(--ap-border)] bg-[var(--ap-code-bg)] px-3 py-2 font-mono text-[11px]">
                     {tc.command && (
-                      <div className="break-all text-sky-600 dark:text-sky-400">
+                      <div className="break-words text-sky-600 dark:text-sky-400">
                         $ {tc.command}
                       </div>
                     )}
@@ -563,7 +577,7 @@ export function TraceView({
         {/* Left: Waterfall Dual/Single Lanes */}
         <div
           className={cn(
-            'grid gap-3 xl:col-span-7',
+            'grid min-w-0 gap-3 xl:col-span-7',
             compareMode === 'dual' ? 'md:grid-cols-2' : 'grid-cols-1',
           )}
         >
@@ -578,7 +592,7 @@ export function TraceView({
         </div>
 
         {/* Right: Tabbed Inspector (Shiki git diff / Inline Skill-Rule Editor / Output & DLP) */}
-        <Card className="flex flex-col xl:col-span-5">
+        <Card className="flex min-w-0 flex-col xl:col-span-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ap-border)] px-3 py-2">
             <div className="inline-flex rounded-lg border border-[var(--ap-border)] bg-[var(--ap-elevated)] p-0.5 text-xs">
               <button

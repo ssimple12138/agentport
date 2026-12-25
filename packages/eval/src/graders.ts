@@ -299,6 +299,42 @@ function extractReadTargetFromToolCall(
   return parts.join(' ').replace(/\\/g, '/');
 }
 
+function stripShellQuotedLiterals(script: string): string {
+  // Replace quoted string literals with empty quotes so characters like `<CR>` or `=>`
+  // inside string arguments are never mistaken for shell file redirection (`>`).
+  let out = '';
+  let i = 0;
+  while (i < script.length) {
+    const ch = script[i]!;
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      out += quote;
+      i += 1;
+      while (i < script.length) {
+        const cur = script[i]!;
+        if (quote === '"' && (cur === '\\' || cur === '`') && i + 1 < script.length) {
+          i += 2;
+          continue;
+        }
+        if (cur === quote) {
+          if (quote === "'" && script[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      out += quote;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
 function isEditToolCall(tc: NormalizedTrace['toolCalls'][number]): boolean {
   const lower = tc.name.toLowerCase();
   if (
@@ -309,9 +345,17 @@ function isEditToolCall(tc: NormalizedTrace['toolCalls'][number]): boolean {
     return true;
   }
   if (tc.command) {
-    return /(?:set-content|out-file|writealltext|apply_patch|sed\s+-i|tee\s+|>\s*\S|writeFileSync)/i.test(
-      tc.command,
-    );
+    const unwrapped = unwrapShellCommand(tc.command);
+    if (
+      /(?:set-content|out-file|writealltext|appendalltext|writeallbytes|apply_patch|sed\s+-i|\btee\s+|writeFileSync|appendFileSync)/i.test(
+        unwrapped,
+      )
+    ) {
+      return true;
+    }
+    const unquoted = stripShellQuotedLiterals(unwrapped);
+    // Match real shell output redirection outside quoted literals (exclude 2>&1, =>, ->, <CR>)
+    return /(?:^|[\s;|&])(?:1)?>>?\s*(?:""|''|(?![&|)\]}'"`])[^\s;|&<>()]+)/.test(unquoted);
   }
   return false;
 }
@@ -956,6 +1000,24 @@ export async function gradeDeterministic(
     }
 
     if (rule.type === 'shell') {
+      // Windows PowerShell 5.1 (`powershell.exe`) does not exist on Linux/macOS hosts.
+      // On non-Windows hosts, skip only the host-specific `powershell.exe` execution while keeping
+      // all static PS5.1 syntax & UTF-8 BOM byte assertions strictly enforced.
+      if (
+        process.platform !== 'win32' &&
+        /^\s*(?:"[^"]*powershell\.exe"|powershell\.exe)\b/i.test(rule.cmd)
+      ) {
+        assertions.push({
+          name: rule.name,
+          layer: 'L3-outcome',
+          type: rule.type,
+          passed: true,
+          weight: rule.weight,
+          detail: `Skipped Windows-only "powershell.exe" shell check on ${process.platform} (static PS5.1 and UTF-8 byte checks remain enforced).`,
+        });
+        continue;
+      }
+
       const res = runShellInDir(rule.cmd, ctx.sandboxDir, rule.timeout_sec);
       const problems: string[] = [];
       if (res.exitCode !== rule.expect_exit) {

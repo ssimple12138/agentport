@@ -1,16 +1,13 @@
 import { useMemo, useState } from 'react';
-import { diffLines, parsePatch } from 'diff';
 import { Columns2, FileCode2, Rows3 } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import {
+  buildRowsFromPatch,
+  buildRowsFromStrings,
+  type DiffRow,
+} from '../../lib/diff-parser';
 import type { ThemeMode } from '../../lib/types';
 import { CodeBlock } from './CodeBlock';
-
-interface DiffRow {
-  kind: 'context' | 'add' | 'remove' | 'hunk';
-  oldNum?: number;
-  newNum?: number;
-  text: string;
-}
 
 interface SplitRow {
   leftNum?: number;
@@ -19,95 +16,6 @@ interface SplitRow {
   rightNum?: number;
   rightText?: string;
   rightKind?: 'context' | 'add' | 'empty' | 'hunk';
-}
-
-function buildRowsFromStrings(before: string, after: string): DiffRow[] {
-  const parts = diffLines(before, after);
-  const rows: DiffRow[] = [];
-  let oldLine = 1;
-  let newLine = 1;
-
-  for (const part of parts) {
-    const rawLines = part.value.split('\n');
-    if (rawLines[rawLines.length - 1] === '') {
-      rawLines.pop();
-    }
-    for (const line of rawLines) {
-      if (part.added) {
-        rows.push({ kind: 'add', newNum: newLine++, text: line });
-      } else if (part.removed) {
-        rows.push({ kind: 'remove', oldNum: oldLine++, text: line });
-      } else {
-        rows.push({
-          kind: 'context',
-          oldNum: oldLine++,
-          newNum: newLine++,
-          text: line,
-        });
-      }
-    }
-  }
-  return rows;
-}
-
-function buildRowsFromPatch(patch: string): {
-  rows: DiffRow[];
-  reconstructedAfter: string;
-} {
-  const parsed = parsePatch(patch);
-  const rows: DiffRow[] = [];
-  const afterLines: string[] = [];
-
-  if (parsed.length === 0 || parsed.every((p) => p.hunks.length === 0)) {
-    const fallbackLines = patch.split(/\r?\n/);
-    let oldN = 1;
-    let newN = 1;
-    for (const line of fallbackLines) {
-      if (line.startsWith('@@')) {
-        rows.push({ kind: 'hunk', text: line });
-      } else if (line.startsWith('+') && !line.startsWith('+++')) {
-        rows.push({ kind: 'add', newNum: newN++, text: line.slice(1) });
-        afterLines.push(line.slice(1));
-      } else if (line.startsWith('-') && !line.startsWith('---')) {
-        rows.push({ kind: 'remove', oldNum: oldN++, text: line.slice(1) });
-      } else if (!line.startsWith('---') && !line.startsWith('+++') && !line.startsWith('diff --git')) {
-        const clean = line.startsWith(' ') ? line.slice(1) : line;
-        rows.push({ kind: 'context', oldNum: oldN++, newNum: newN++, text: clean });
-        afterLines.push(clean);
-      }
-    }
-    return { rows, reconstructedAfter: afterLines.join('\n') };
-  }
-
-  for (const file of parsed) {
-    for (const hunk of file.hunks) {
-      rows.push({
-        kind: 'hunk',
-        text: `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
-      });
-      let oldN = hunk.oldStart;
-      let newN = hunk.newStart;
-      for (const raw of hunk.lines) {
-        const prefix = raw[0];
-        const content = raw.slice(1);
-        if (prefix === '+') {
-          rows.push({ kind: 'add', newNum: newN++, text: content });
-          afterLines.push(content);
-        } else if (prefix === '-') {
-          rows.push({ kind: 'remove', oldNum: oldN++, text: content });
-        } else if (prefix !== '\\') {
-          rows.push({
-            kind: 'context',
-            oldNum: oldN++,
-            newNum: newN++,
-            text: content,
-          });
-          afterLines.push(content);
-        }
-      }
-    }
-  }
-  return { rows, reconstructedAfter: afterLines.join('\n') };
 }
 
 function toSplitRows(rows: DiffRow[]): SplitRow[] {
@@ -196,15 +104,15 @@ export function DiffViewer({
     defaultMode,
   );
 
-  const { rows, afterContent, addCount, removeCount } = useMemo(() => {
-    const computedRows =
-      patch !== undefined
-        ? buildRowsFromPatch(patch).rows
-        : buildRowsFromStrings(before ?? '', after ?? '');
-    const reconstructed =
-      patch !== undefined
-        ? buildRowsFromPatch(patch).reconstructedAfter
-        : (after ?? '');
+  const { rows, afterContent, addCount, removeCount, fallbackMode } = useMemo(() => {
+    const patchResult =
+      patch !== undefined ? buildRowsFromPatch(patch) : null;
+    const computedRows = patchResult
+      ? patchResult.rows
+      : buildRowsFromStrings(before ?? '', after ?? '');
+    const reconstructed = patchResult
+      ? patchResult.reconstructedAfter
+      : (after ?? '');
     let adds = 0;
     let removes = 0;
     for (const r of computedRows) {
@@ -216,6 +124,7 @@ export function DiffViewer({
       afterContent: reconstructed,
       addCount: adds,
       removeCount: removes,
+      fallbackMode: patchResult?.fallbackMode ?? false,
     };
   }, [before, after, patch]);
 
@@ -241,6 +150,14 @@ export function DiffViewer({
           <span className="font-mono text-[11px] tabular-nums text-rose-600 dark:text-rose-400">
             -{removeCount}
           </span>
+          {fallbackMode && (
+            <span
+              className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0 font-mono text-[10px] text-amber-700 dark:text-amber-300 whitespace-nowrap"
+              title="补丁 hunk 头行数存在偏差，已自动切换为行级安全着色渲染"
+            >
+              兼容渲染
+            </span>
+          )}
         </div>
         <div className="inline-flex items-center rounded-md border border-[var(--ap-border)] bg-[var(--ap-surface)] p-0.5 text-[11px]">
           <button
@@ -295,6 +212,10 @@ export function DiffViewer({
           maxHeightClass={maxHeightClass}
           className="rounded-none border-0"
         />
+      ) : rows.length === 0 ? (
+        <div className="px-4 py-8 text-center font-mono text-xs text-[var(--ap-text-muted)]">
+          文件内容无变更
+        </div>
       ) : viewMode === 'unified' ? (
         <div className={cn('overflow-auto font-mono text-xs leading-5', maxHeightClass)}>
           <table className="w-full border-collapse">

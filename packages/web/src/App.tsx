@@ -43,6 +43,7 @@ import {
 } from './components/layout/CommandPalette';
 import { Sidebar, type SidebarCounts } from './components/layout/Sidebar';
 import { TopBar, type LiveProgressState } from './components/layout/TopBar';
+import { ViewErrorBoundary } from './components/ui/ErrorBoundary';
 import { ScanView } from './views/ScanView';
 
 const IngestView = lazy(() =>
@@ -610,75 +611,80 @@ export function App() {
 
         <main className="flex-1 overflow-y-auto p-4 lg:p-6">
           <div className="mx-auto max-w-[1440px]">
-            <Suspense fallback={<ViewFallback />}>
-              {activeView === 'scan' && (
-                <ScanView
-                  scanData={scanData}
-                  loading={scanLoading}
-                  error={scanError}
-                  theme={theme}
-                  onRunScan={handleRunScan}
-                  onNavigate={setActiveView}
-                />
-              )}
+            <ViewErrorBoundary
+              activeView={activeView}
+              onSwitchView={setActiveView}
+            >
+              <Suspense fallback={<ViewFallback />}>
+                {activeView === 'scan' && (
+                  <ScanView
+                    scanData={scanData}
+                    loading={scanLoading}
+                    error={scanError}
+                    theme={theme}
+                    onRunScan={handleRunScan}
+                    onNavigate={setActiveView}
+                  />
+                )}
 
-              {activeView === 'ingest' && (
-                <IngestView
-                  ingestData={ingestData}
-                  loading={ingestLoading}
-                  approving={ingestApproving}
-                  error={ingestError}
-                  lastApproveResult={lastApproveResult}
-                  theme={theme}
-                  onRunIngest={handleRunIngest}
-                  onApprove={handleApproveIngest}
-                />
-              )}
+                {activeView === 'ingest' && (
+                  <IngestView
+                    ingestData={ingestData}
+                    loading={ingestLoading}
+                    approving={ingestApproving}
+                    error={ingestError}
+                    lastApproveResult={lastApproveResult}
+                    theme={theme}
+                    onRunIngest={handleRunIngest}
+                    onApprove={handleApproveIngest}
+                  />
+                )}
 
-              {activeView === 'sync' && (
-                <SyncView
-                  syncData={syncData}
-                  loadingPreview={syncPreviewLoading}
-                  loadingApply={syncApplyLoading}
-                  loadingRollback={syncRollbackLoading}
-                  error={syncError}
-                  lastApply={lastApply}
-                  lastRollback={lastRollback}
-                  theme={theme}
-                  onPreview={handleSyncPreview}
-                  onApply={handleSyncApply}
-                  onRollback={handleSyncRollback}
-                />
-              )}
+                {activeView === 'sync' && (
+                  <SyncView
+                    syncData={syncData}
+                    loadingPreview={syncPreviewLoading}
+                    loadingApply={syncApplyLoading}
+                    loadingRollback={syncRollbackLoading}
+                    error={syncError}
+                    lastApply={lastApply}
+                    lastRollback={lastRollback}
+                    theme={theme}
+                    onPreview={handleSyncPreview}
+                    onApply={handleSyncApply}
+                    onRollback={handleSyncRollback}
+                  />
+                )}
 
-              {activeView === 'eval' && (
-                <EvalView
-                  cases={evalCases}
-                  runs={evalRuns}
-                  running={evalRunning}
-                  exporting={promptfooExporting}
-                  error={evalError}
-                  promptfooData={promptfooData}
-                  sseLogs={sseLogs}
-                  theme={theme}
-                  onRunEval={handleRunEval}
-                  onExportPromptfoo={handleExportPromptfoo}
-                  onClearPromptfoo={() => setPromptfooData(null)}
-                  onInspectTrace={handleInspectTrace}
-                />
-              )}
+                {activeView === 'eval' && (
+                  <EvalView
+                    cases={evalCases}
+                    runs={evalRuns}
+                    running={evalRunning}
+                    exporting={promptfooExporting}
+                    error={evalError}
+                    promptfooData={promptfooData}
+                    sseLogs={sseLogs}
+                    theme={theme}
+                    onRunEval={handleRunEval}
+                    onExportPromptfoo={handleExportPromptfoo}
+                    onClearPromptfoo={() => setPromptfooData(null)}
+                    onInspectTrace={handleInspectTrace}
+                  />
+                )}
 
-              {activeView === 'trace' && (
-                <TraceView
-                  cases={evalCases}
-                  runs={evalRuns}
-                  selectionIntent={traceIntent}
-                  runningRerun={evalRunning}
-                  theme={theme}
-                  onRerunSingleCase={handleRunEval}
-                />
-              )}
-            </Suspense>
+                {activeView === 'trace' && (
+                  <TraceView
+                    cases={evalCases}
+                    runs={evalRuns}
+                    selectionIntent={traceIntent}
+                    runningRerun={evalRunning}
+                    theme={theme}
+                    onRerunSingleCase={handleRunEval}
+                  />
+                )}
+              </Suspense>
+            </ViewErrorBoundary>
           </div>
         </main>
       </div>

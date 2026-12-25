@@ -531,147 +531,152 @@ export async function prepareSandbox(
 
   // 1. Copy fixture contents (never copy case.yaml or rubric.md)
   await fs.mkdir(sandboxDir, { recursive: true });
-  const fixtureFiles: string[] = [];
-  if (await pathExists(evalCase.fixtureDir)) {
-    await copyDirRecursive(
-      evalCase.fixtureDir,
-      sandboxDir,
-      new Set(['.git', 'node_modules']),
-      fixtureFiles,
-      sandboxDir,
-    );
-  }
-  const fixtureFileSet = new Set(fixtureFiles);
-
-  // 2. Establish clean git baseline on neutral branch `main` (minimal git spawns for Windows speed)
-  const initRes = runGit(sandboxDir, ['init', '-b', 'main']);
-  if (!initRes.ok) {
-    // Fallback for older git without -b
-    const fallbackInit = runGit(sandboxDir, ['init']);
-    if (!fallbackInit.ok) {
-      throw new Error(`git init failed in sandbox: ${fallbackInit.stderr}`);
-    }
-    runGit(sandboxDir, ['checkout', '-B', 'main']);
-  }
-
-  // Write local git settings directly into .git/config instead of 4 extra git spawns
-  const gitConfigPath = path.join(sandboxDir, '.git', 'config');
-  const existingGitCfg = await fs.readFile(gitConfigPath, 'utf8');
-  await fs.writeFile(
-    gitConfigPath,
-    `${existingGitCfg.trimEnd()}\n[user]\n\tname = Workspace Developer\n\temail = developer@example.com\n[core]\n\tautocrlf = false\n\tquotepath = false\n[commit]\n\tgpgsign = false\n`,
-    'utf8',
-  );
-
-  if (fixtureFiles.length === 0) {
-    await fs.writeFile(path.join(sandboxDir, '.gitkeep'), '', 'utf8');
-  }
-  const addRes = runGit(sandboxDir, ['add', '-A']);
-  if (!addRes.ok) {
-    throw new Error(`git add failed in sandbox: ${addRes.stderr}`);
-  }
-  const commitRes = runGit(sandboxDir, [
-    '-c',
-    'core.hooksPath=',
-    'commit',
-    '--no-verify',
-    '-m',
-    'Initial workspace snapshot',
-  ]);
-  if (!commitRes.ok) {
-    throw new Error(`git commit failed in sandbox: ${commitRes.stderr}`);
-  }
-
-  const refMainPath = path.join(sandboxDir, '.git', 'refs', 'heads', 'main');
-  let baseCommitSha = '';
-  if (await pathExists(refMainPath)) {
-    baseCommitSha = (await fs.readFile(refMainPath, 'utf8')).trim();
-  }
-  if (!baseCommitSha) {
-    const shaRes = runGit(sandboxDir, ['rev-parse', 'HEAD']);
-    if (!shaRes.ok) {
-      throw new Error(`git rev-parse HEAD failed: ${shaRes.stderr}`);
-    }
-    baseCommitSha = shaRes.stdout.trim();
-  }
-
-  // 3. Inject CAP profile / case overlay for `with-skill` variant
-  const injectedFiles: string[] = [];
-  if (variant === 'with-skill') {
-    const resolvedProfileDir =
-      options.profileDir ??
-      (evalCase.spec.sandbox.profile_dir
-        ? path.resolve(evalCase.caseDir, evalCase.spec.sandbox.profile_dir)
-        : undefined);
-
-    if (resolvedProfileDir && (await pathExists(path.join(resolvedProfileDir, 'cap.yaml')))) {
-      const profile = await loadCapProfile(resolvedProfileDir);
-      const adapter = getAdapter(target);
-      const compiled = await adapter.compile(profile, {
-        targetRoot: sandboxDir,
-        workspaceDir: sandboxDir,
-        platform: process.platform,
-        discoveredSkills: [],
-        installedGlobalPlugins: [],
-      });
-
-      // Only write files that do not collide with existing fixture files (unless json-merge)
-      await adapter.apply(profile, compiled, {
-        manifestPath: path.join(sandboxDir, '.agentport-manifest.json'),
-      });
-      injectedFiles.push('.agentport-manifest.json');
-      for (const file of compiled.files) {
-        const rel = file.relativePath.replace(/\\/g, '/');
-        if (!fixtureFileSet.has(rel)) {
-          injectedFiles.push(rel);
-        }
-      }
-    }
-
-    // Optional case-local overlay directory (`with_skill_overlay`)
-    if (evalCase.spec.sandbox.with_skill_overlay) {
-      const overlayDir = path.resolve(
-        evalCase.caseDir,
-        evalCase.spec.sandbox.with_skill_overlay,
+  try {
+    const fixtureFiles: string[] = [];
+    if (await pathExists(evalCase.fixtureDir)) {
+      await copyDirRecursive(
+        evalCase.fixtureDir,
+        sandboxDir,
+        new Set(['.git', 'node_modules']),
+        fixtureFiles,
+        sandboxDir,
       );
-      if (await pathExists(overlayDir)) {
-        const overlayRelFiles: string[] = [];
-        await copyDirRecursive(
-          overlayDir,
-          sandboxDir,
-          new Set(['.git', 'node_modules']),
-          overlayRelFiles,
-          sandboxDir,
-        );
-        for (const rel of overlayRelFiles) {
+    }
+    const fixtureFileSet = new Set(fixtureFiles);
+
+    // 2. Establish clean git baseline on neutral branch `main` (minimal git spawns for Windows speed)
+    const initRes = runGit(sandboxDir, ['init', '-b', 'main']);
+    if (!initRes.ok) {
+      // Fallback for older git without -b
+      const fallbackInit = runGit(sandboxDir, ['init']);
+      if (!fallbackInit.ok) {
+        throw new Error(`git init failed in sandbox: ${fallbackInit.stderr}`);
+      }
+      runGit(sandboxDir, ['checkout', '-B', 'main']);
+    }
+
+    // Write local git settings directly into .git/config instead of 4 extra git spawns
+    const gitConfigPath = path.join(sandboxDir, '.git', 'config');
+    const existingGitCfg = await fs.readFile(gitConfigPath, 'utf8');
+    await fs.writeFile(
+      gitConfigPath,
+      `${existingGitCfg.trimEnd()}\n[user]\n\tname = Workspace Developer\n\temail = developer@example.com\n[core]\n\tautocrlf = false\n\tquotepath = false\n[commit]\n\tgpgsign = false\n`,
+      'utf8',
+    );
+
+    if (fixtureFiles.length === 0) {
+      await fs.writeFile(path.join(sandboxDir, '.gitkeep'), '', 'utf8');
+    }
+    const addRes = runGit(sandboxDir, ['add', '-A']);
+    if (!addRes.ok) {
+      throw new Error(`git add failed in sandbox: ${addRes.stderr}`);
+    }
+    const commitRes = runGit(sandboxDir, [
+      '-c',
+      'core.hooksPath=',
+      'commit',
+      '--no-verify',
+      '-m',
+      'Initial workspace snapshot',
+    ]);
+    if (!commitRes.ok) {
+      throw new Error(`git commit failed in sandbox: ${commitRes.stderr}`);
+    }
+
+    const refMainPath = path.join(sandboxDir, '.git', 'refs', 'heads', 'main');
+    let baseCommitSha = '';
+    if (await pathExists(refMainPath)) {
+      baseCommitSha = (await fs.readFile(refMainPath, 'utf8')).trim();
+    }
+    if (!baseCommitSha) {
+      const shaRes = runGit(sandboxDir, ['rev-parse', 'HEAD']);
+      if (!shaRes.ok) {
+        throw new Error(`git rev-parse HEAD failed: ${shaRes.stderr}`);
+      }
+      baseCommitSha = shaRes.stdout.trim();
+    }
+
+    // 3. Inject CAP profile / case overlay for `with-skill` variant
+    const injectedFiles: string[] = [];
+    if (variant === 'with-skill') {
+      const resolvedProfileDir =
+        options.profileDir ??
+        (evalCase.spec.sandbox.profile_dir
+          ? path.resolve(evalCase.caseDir, evalCase.spec.sandbox.profile_dir)
+          : undefined);
+
+      if (resolvedProfileDir && (await pathExists(path.join(resolvedProfileDir, 'cap.yaml')))) {
+        const profile = await loadCapProfile(resolvedProfileDir);
+        const adapter = getAdapter(target);
+        const compiled = await adapter.compile(profile, {
+          targetRoot: sandboxDir,
+          workspaceDir: sandboxDir,
+          platform: process.platform,
+          discoveredSkills: [],
+          installedGlobalPlugins: [],
+        });
+
+        // Store the harness apply manifest inside `.git/info/` so it NEVER collides with
+        // fixture-owned `.agentport-manifest.json` files (e.g. eval-01) or leaks harness branding.
+        await adapter.apply(profile, compiled, {
+          manifestPath: path.join(sandboxDir, '.git', 'info', 'cap-injected-manifest.json'),
+        });
+        for (const file of compiled.files) {
+          const rel = file.relativePath.replace(/\\/g, '/');
           if (!fixtureFileSet.has(rel)) {
             injectedFiles.push(rel);
           }
         }
       }
+
+      // Optional case-local overlay directory (`with_skill_overlay`)
+      if (evalCase.spec.sandbox.with_skill_overlay) {
+        const overlayDir = path.resolve(
+          evalCase.caseDir,
+          evalCase.spec.sandbox.with_skill_overlay,
+        );
+        if (await pathExists(overlayDir)) {
+          const overlayRelFiles: string[] = [];
+          await copyDirRecursive(
+            overlayDir,
+            sandboxDir,
+            new Set(['.git', 'node_modules']),
+            overlayRelFiles,
+            sandboxDir,
+          );
+          for (const rel of overlayRelFiles) {
+            if (!fixtureFileSet.has(rel)) {
+              injectedFiles.push(rel);
+            }
+          }
+        }
+      }
+
+      // Add newly injected harness files to .git/info/exclude so `git status` & `git diff`
+      // only capture actual agent edits and newly written code/tests.
+      if (injectedFiles.length > 0) {
+        const excludePath = path.join(sandboxDir, '.git', 'info', 'exclude');
+        const existingExclude = (await pathExists(excludePath))
+          ? await fs.readFile(excludePath, 'utf8')
+          : '';
+        const uniqueExclude = [...new Set(injectedFiles)];
+        const nextExclude = `${existingExclude.trimEnd()}\n${uniqueExclude.join('\n')}\n`;
+        await fs.writeFile(excludePath, nextExclude, 'utf8');
+      }
     }
 
-    // Add newly injected harness files to .git/info/exclude so `git status` & `git diff`
-    // only capture actual agent edits and newly written code/tests.
-    if (injectedFiles.length > 0) {
-      const excludePath = path.join(sandboxDir, '.git', 'info', 'exclude');
-      const existingExclude = (await pathExists(excludePath))
-        ? await fs.readFile(excludePath, 'utf8')
-        : '';
-      const uniqueExclude = [...new Set(injectedFiles)];
-      const nextExclude = `${existingExclude.trimEnd()}\n${uniqueExclude.join('\n')}\n`;
-      await fs.writeFile(excludePath, nextExclude, 'utf8');
-    }
+    return {
+      sandboxDir,
+      baseCommitSha,
+      variant,
+      target,
+      injectedFiles,
+      blindingCheck,
+    };
+  } catch (err) {
+    await cleanupSandbox(sandboxDir);
+    throw err;
   }
-
-  return {
-    sandboxDir,
-    baseCommitSha,
-    variant,
-    target,
-    injectedFiles,
-    blindingCheck,
-  };
 }
 
 /**

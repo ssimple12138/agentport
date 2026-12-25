@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { DEMO_DLP_PREVIEW } from '../lib/mock-data';
+import { extractScanBudgetMetrics } from '../lib/scan-budget';
 import {
   ALL_TARGETS,
   TARGET_META,
@@ -33,34 +34,6 @@ import {
 import { Button } from '../components/ui/Button';
 import { Card, CardHeader, StatCard } from '../components/ui/Card';
 import { DiffViewer } from '../components/ui/DiffViewer';
-
-function extractBudgetMetrics(scan: ScanResponse | null) {
-  const budgetFinding = scan?.findings.find(
-    (f) =>
-      f.category === 'rule-budget' ||
-      f.id.includes('budget') ||
-      (f.evidence && 'singleFileBytes' in f.evidence),
-  );
-  const ev = budgetFinding?.evidence ?? {};
-  const singleFileBytes =
-    typeof ev.singleFileBytes === 'number' ? ev.singleFileBytes : 11_420;
-  const maxSingleFileBytes =
-    typeof ev.maxSingleFileBytes === 'number' ? ev.maxSingleFileBytes : 24_000;
-  const totalRuleTokens =
-    typeof ev.totalRuleTokens === 'number' ? ev.totalRuleTokens : 9_650;
-  const maxTotalRuleTokens =
-    typeof ev.maxTotalRuleTokens === 'number' ? ev.maxTotalRuleTokens : 20_000;
-  const truncatedBytes = Math.max(0, singleFileBytes - maxSingleFileBytes);
-
-  return {
-    singleFileBytes,
-    maxSingleFileBytes,
-    truncatedBytes,
-    totalRuleTokens,
-    maxTotalRuleTokens,
-    hasBudgetFinding: Boolean(budgetFinding),
-  };
-}
 
 export function ScanView({
   scanData,
@@ -113,15 +86,11 @@ export function ScanView({
     );
   }, [filteredFindings, selectedId]);
 
-  const budget = useMemo(() => extractBudgetMetrics(scanData), [scanData]);
-  const bytesRatio = Math.min(
-    125,
-    Math.round((budget.singleFileBytes / budget.maxSingleFileBytes) * 100),
-  );
-  const tokensRatio = Math.min(
-    125,
-    Math.round((budget.totalRuleTokens / budget.maxTotalRuleTokens) * 100),
-  );
+  const budget = useMemo(() => extractScanBudgetMetrics(scanData), [scanData]);
+  const bytesBarPct =
+    budget.bytesRatio !== null ? Math.min(100, budget.bytesRatio) : 0;
+  const tokensBarPct =
+    budget.tokensRatio !== null ? Math.min(100, budget.tokensRatio) : 0;
 
   const handleScanClick = () => {
     onRunScan(
@@ -229,52 +198,80 @@ export function ScanView({
       </div>
 
       {/* Rule Budget Meter (24 KB / 20k tokens) */}
-      <Card>
+      <Card
+        className={cn(
+          budget.overallStatus === 'overflow' && 'border-rose-500/40',
+          budget.overallStatus === 'warn' && 'border-amber-500/40',
+        )}
+      >
         <CardHeader
           title="规则上下文预算监控（Antigravity 24 KB 单文件 / 20k tokens 总预算）"
           subtitle="防止工作区 AGENTS.md 与 L0 常驻规则在目标端触发尾部静默截断"
           action={
-            budget.truncatedBytes > 0 ? (
-              <Badge tone="rose" className="font-mono tabular-nums">
-                超出截断 +{budget.truncatedBytes.toLocaleString()} B
-              </Badge>
-            ) : (
-              <Badge tone="emerald">预算健康</Badge>
-            )
+            <div className="flex flex-wrap items-center gap-1.5">
+              {budget.truncatedBytes > 0 && (
+                <Badge tone="rose" className="font-mono tabular-nums">
+                  单文件截断 +{budget.truncatedBytes.toLocaleString()} B
+                </Badge>
+              )}
+              {budget.overflowTokens > 0 && (
+                <Badge tone="rose" className="font-mono tabular-nums">
+                  总预算超限 +{budget.overflowTokens.toLocaleString()} tokens
+                </Badge>
+              )}
+              {budget.overallStatus === 'warn' && (
+                <Badge tone="amber">接近预算上限</Badge>
+              )}
+              {budget.overallStatus === 'ok' && (
+                <Badge tone="emerald">预算健康</Badge>
+              )}
+            </div>
           }
         />
         <div className="grid gap-4 p-4 md:grid-cols-2">
           {/* 24 KB Byte Bar */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-[var(--ap-text)]">
-                单文件字节占用（AGENTS.md）
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span
-                className={cn(
-                  'font-mono font-semibold tabular-nums',
-                  budget.singleFileBytes > budget.maxSingleFileBytes
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : budget.singleFileBytes > 18_000
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-emerald-600 dark:text-emerald-400',
-                )}
+                className="font-medium text-[var(--ap-text)]"
+                title={budget.singleFilePath ?? budget.singleFileName}
               >
-                {budget.singleFileBytes.toLocaleString()} B /{' '}
-                {budget.maxSingleFileBytes.toLocaleString()} B ({bytesRatio}%)
+                单文件字节占用（{budget.singleFileName}）
               </span>
+              {budget.singleFileBytes !== null && budget.bytesRatio !== null ? (
+                <span
+                  className={cn(
+                    'font-mono font-semibold tabular-nums',
+                    budget.singleFileStatus === 'overflow'
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : budget.singleFileStatus === 'warn'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-600 dark:text-emerald-400',
+                  )}
+                >
+                  {budget.singleFileBytes.toLocaleString()} B /{' '}
+                  {budget.maxSingleFileBytes.toLocaleString()} B (
+                  {budget.bytesRatio}%)
+                </span>
+              ) : (
+                <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">
+                  未触发 18 KB 预警 / 24,000 B 上限
+                </span>
+              )}
             </div>
             <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[var(--ap-elevated)]">
               <div
                 className={cn(
                   'h-full rounded-full transition-all duration-500',
-                  budget.singleFileBytes > budget.maxSingleFileBytes
+                  budget.singleFileStatus === 'overflow'
                     ? 'bg-rose-500'
-                    : budget.singleFileBytes > 18_000
+                    : budget.singleFileStatus === 'warn'
                       ? 'bg-amber-500'
                       : 'bg-emerald-500',
                 )}
-                style={{ width: `${Math.min(100, bytesRatio)}%` }}
+                style={{
+                  width: `${budget.singleFileBytes !== null ? bytesBarPct : 12}%`,
+                }}
               />
               {/* 18 KB warn tick */}
               <div
@@ -283,46 +280,70 @@ export function ScanView({
                 title="18 KB 预警线"
               />
             </div>
-            <div className="flex justify-between font-mono text-[10px] text-[var(--ap-text-muted)]">
+            <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-[var(--ap-text-muted)]">
               <span>0 B</span>
               <span>L0 建议 ≤ 12 KB</span>
               <span>预警 18 KB</span>
               <span>硬截断 24 KB</span>
             </div>
+            {budget.truncatedBytes > 0 && (
+              <div className="rounded-md border border-rose-500/30 bg-rose-500/8 px-2.5 py-1 text-[11px] text-rose-700 dark:text-rose-300">
+                超预算告警：
+                <span className="font-mono font-semibold">
+                  {budget.singleFilePath ?? budget.singleFileName}
+                </span>{' '}
+                超出 24,000 B 硬上限{' '}
+                <span className="font-mono font-semibold tabular-nums">
+                  +{budget.truncatedBytes.toLocaleString()} B
+                </span>
+                ，尾部内容将被静默截断。
+              </div>
+            )}
           </div>
 
           {/* 20k Tokens Bar */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-medium text-[var(--ap-text)]">
                 合并常驻规则估算 Token
               </span>
-              <span
-                className={cn(
-                  'font-mono font-semibold tabular-nums',
-                  budget.totalRuleTokens > budget.maxTotalRuleTokens
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : budget.totalRuleTokens > 16_000
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-sky-600 dark:text-sky-400',
-                )}
-              >
-                {budget.totalRuleTokens.toLocaleString()} /{' '}
-                {budget.maxTotalRuleTokens.toLocaleString()} tokens (
-                {tokensRatio}%)
-              </span>
+              {budget.totalRuleTokens !== null && budget.tokensRatio !== null ? (
+                <span
+                  className={cn(
+                    'font-mono font-semibold tabular-nums',
+                    budget.totalTokensStatus === 'overflow'
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : budget.totalTokensStatus === 'warn'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-sky-600 dark:text-sky-400',
+                  )}
+                >
+                  {budget.totalTokensIsLowerBound ? '≥ ' : '~'}
+                  {budget.totalRuleTokens.toLocaleString()} /{' '}
+                  {budget.maxTotalRuleTokens.toLocaleString()} tokens (
+                  {budget.tokensRatio}%)
+                </span>
+              ) : (
+                <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">
+                  未触发 20,000 tokens 聚合上限
+                </span>
+              )}
             </div>
             <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[var(--ap-elevated)]">
               <div
                 className={cn(
                   'h-full rounded-full transition-all duration-500',
-                  budget.totalRuleTokens > budget.maxTotalRuleTokens
+                  budget.totalTokensStatus === 'overflow'
                     ? 'bg-rose-500'
-                    : budget.totalRuleTokens > 16_000
+                    : budget.totalTokensStatus === 'warn'
                       ? 'bg-amber-500'
-                      : 'bg-sky-500',
+                      : budget.totalRuleTokens !== null
+                        ? 'bg-sky-500'
+                        : 'bg-emerald-500',
                 )}
-                style={{ width: `${Math.min(100, tokensRatio)}%` }}
+                style={{
+                  width: `${budget.totalRuleTokens !== null ? tokensBarPct : 12}%`,
+                }}
               />
               <div
                 className="absolute top-0 bottom-0 w-px bg-amber-400/70"
@@ -330,12 +351,21 @@ export function ScanView({
                 title="16k tokens 预警线"
               />
             </div>
-            <div className="flex justify-between font-mono text-[10px] text-[var(--ap-text-muted)]">
+            <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[10px] text-[var(--ap-text-muted)]">
               <span>0</span>
               <span>L1 paths: 按需拆分</span>
               <span>预警 16k</span>
               <span>硬上限 20k tokens</span>
             </div>
+            {budget.overflowTokens > 0 && (
+              <div className="rounded-md border border-rose-500/30 bg-rose-500/8 px-2.5 py-1 text-[11px] text-rose-700 dark:text-rose-300">
+                超预算告警：常驻规则合计超出 20,000 tokens 预算{' '}
+                <span className="font-mono font-semibold tabular-nums">
+                  +{budget.overflowTokens.toLocaleString()} tokens
+                </span>
+                ，请将次要规则拆为 L1 路径条件规则或按需 L2 Skill。
+              </div>
+            )}
           </div>
         </div>
       </Card>

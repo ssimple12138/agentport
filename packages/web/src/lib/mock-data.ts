@@ -1,3 +1,4 @@
+import { createTwoFilesPatch } from 'diff';
 import type {
   EvalCasesResponse,
   EvalExportPromptfooResponse,
@@ -9,6 +10,18 @@ import type {
   SyncPreviewResult,
   TargetId,
 } from './types';
+
+function makeUnifiedPatch(
+  oldFile: string,
+  newFile: string,
+  before: string,
+  after: string,
+): string {
+  const raw = createTwoFilesPatch(oldFile, newFile, before, after, '', '', {
+    context: 3,
+  });
+  return raw.replace(/^={3,}\r?\n/, '');
+}
 
 export const DEMO_HEALTH: HealthResponse = {
   ok: true,
@@ -802,148 +815,200 @@ export const DEMO_SYNC_PREVIEW: SyncPreviewResult = {
       relativePath: 'hooks/hooks.json',
       targetPath: '<HOME>/.gemini/config/hooks.json',
       status: 'update',
-      patch: `--- a/.gemini/config/hooks.json
-+++ b/.gemini/config/hooks.json
-@@ -1,10 +1,22 @@
- {
--  "PreToolUse": [
-+  "preToolUse": [
-     {
--      "matcher": "Bash",
--      "command": "node scripts/block-worktree-add.cjs"
-+      "matcher": "run_command",
-+      "command": "node",
-+      "args": [
-+        "./wrappers/agy-failclosed-wrapper.cjs",
-+        "--target-script",
-+        "./scripts/block-worktree-add.cjs"
-+      ],
-+      "timeoutMs": 15000
-+    },
-+    {
-+      "matcher": "run_command",
-+      "command": "node",
-+      "args": [
-+        "./wrappers/agy-failclosed-wrapper.cjs",
-+        "--target-script",
-+        "./scripts/guard-ps51-encoding.cjs"
-+      ],
-+      "timeoutMs": 10000
-     }
-   ]
- }`,
+      patch: makeUnifiedPatch(
+        'a/.gemini/config/hooks.json',
+        'b/.gemini/config/hooks.json',
+        `{
+  "PreToolUse": [
+    {
+      "matcher": "Bash",
+      "command": "node scripts/block-worktree-add.cjs"
+    }
+  ]
+}
+`,
+        `{
+  "preToolUse": [
+    {
+      "matcher": "run_command",
+      "command": "node",
+      "args": [
+        "./wrappers/agy-failclosed-wrapper.cjs",
+        "--target-script",
+        "./scripts/block-worktree-add.cjs"
+      ],
+      "timeoutMs": 15000
+    },
+    {
+      "matcher": "run_command",
+      "command": "node",
+      "args": [
+        "./wrappers/agy-failclosed-wrapper.cjs",
+        "--target-script",
+        "./scripts/guard-ps51-encoding.cjs"
+      ],
+      "timeoutMs": 10000
+    }
+  ]
+}
+`,
+      ),
     },
     {
       target: 'antigravity',
       relativePath: 'wrappers/agy-failclosed-wrapper.cjs',
       targetPath: '<HOME>/.gemini/config/wrappers/agy-failclosed-wrapper.cjs',
       status: 'create',
-      patch: `--- /dev/null
-+++ b/.gemini/config/wrappers/agy-failclosed-wrapper.cjs
-@@ -0,0 +1,19 @@
-+#!/usr/bin/env node
-+// AgentPort fail-closed wrapper: converts exit code 2 -> exit 0 + protojson deny
-+const { spawnSync } = require('node:child_process');
-+const targetIdx = process.argv.indexOf('--target-script');
-+const scriptPath = targetIdx >= 0 ? process.argv[targetIdx + 1] : '';
-+
-+const res = spawnSync(process.execPath, [scriptPath], {
-+  input: process.stdin.read() ?? '',
-+  encoding: 'utf8',
-+});
-+
-+if (res.status === 2) {
-+  const reason = (res.stderr || res.stdout || 'Blocked by AgentPort safety hook').trim();
-+  process.stdout.write(JSON.stringify({ decision: 'deny', reason }) + '\\n');
-+  process.exit(0);
-+}
-+
-+if (res.stdout) process.stdout.write(res.stdout);
-+process.exit(res.status ?? 0);`,
+      patch: makeUnifiedPatch(
+        '/dev/null',
+        'b/.gemini/config/wrappers/agy-failclosed-wrapper.cjs',
+        '',
+        `#!/usr/bin/env node
+// AgentPort fail-closed wrapper: converts exit code 2 -> exit 0 + protojson deny
+const { spawnSync } = require('node:child_process');
+const targetIdx = process.argv.indexOf('--target-script');
+const scriptPath = targetIdx >= 0 ? process.argv[targetIdx + 1] : '';
+
+const res = spawnSync(process.execPath, [scriptPath], {
+  input: process.stdin.read() ?? '',
+  encoding: 'utf8',
+});
+
+if (res.status === 2) {
+  const reason = (res.stderr || res.stdout || 'Blocked by AgentPort safety hook').trim();
+  process.stdout.write(JSON.stringify({ decision: 'deny', reason }) + '\\n');
+  process.exit(0);
+}
+
+if (res.stdout) process.stdout.write(res.stdout);
+process.exit(res.status ?? 0);
+`,
+      ),
     },
     {
       target: 'claude-code',
       relativePath: 'settings.json',
       targetPath: '<HOME>/.claude/settings.json',
       status: 'update',
-      patch: `--- a/.claude/settings.json
-+++ b/.claude/settings.json
-@@ -6,7 +6,7 @@
-   "hooks": {
-     "PreToolUse": [
-       {
--        "matcher": "Bash",
-+        "matcher": "Bash|PowerShell|EnterWorktree",
-         "hooks": [
-           {
-             "type": "command",
-@@ -16,5 +16,6 @@
-       }
-     ]
-   },
-+  "statusLine": { "type": "command", "command": "node ~/.claude/statusline.mjs" },
-   "permissions": { "preservedByAgentPort": true }
- }`,
+      patch: makeUnifiedPatch(
+        'a/.claude/settings.json',
+        'b/.claude/settings.json',
+        `{
+  "env": {
+    "CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/block-worktree-add.cjs"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": { "preservedByAgentPort": true }
+}
+`,
+        `{
+  "env": {
+    "CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|EnterWorktree",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ~/.claude/hooks/block-worktree-add.cjs"
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": { "type": "command", "command": "node ~/.claude/statusline.mjs" },
+  "permissions": { "preservedByAgentPort": true }
+}
+`,
+      ),
     },
     {
       target: 'codex-cli',
       relativePath: 'config.toml',
       targetPath: '<HOME>/.codex/config.toml',
       status: 'update',
-      patch: `--- a/.codex/config.toml
-+++ b/.codex/config.toml
-@@ -2,5 +2,12 @@
- follow_up_queue_mode = "steer"
- 
- [mcp_servers.devtools_cdp]
--url = "http://localhost:9222"
-+mode = "attach_endpoint"
-+endpoint = "http://127.0.0.1:9222"
-+browser_conflict_check = true
-+
-+[hooks]
-+config_path = "./hooks.json"
-+# Sync note: run "codex hooks trust" once to verify hook hash
- `,
+      patch: makeUnifiedPatch(
+        'a/.codex/config.toml',
+        'b/.codex/config.toml',
+        `# Codex CLI configuration
+follow_up_queue_mode = "steer"
+
+[mcp_servers.devtools_cdp]
+url = "http://localhost:9222"
+`,
+        `# Codex CLI configuration
+follow_up_queue_mode = "steer"
+
+[mcp_servers.devtools_cdp]
+mode = "attach_endpoint"
+endpoint = "http://127.0.0.1:9222"
+browser_conflict_check = true
+
+[hooks]
+config_path = "./hooks.json"
+# Sync note: run "codex hooks trust" once to verify hook hash
+`,
+      ),
     },
     {
       target: 'gemini-cli',
       relativePath: 'GEMINI.md',
       targetPath: '<HOME>/.gemini/GEMINI.md',
       status: 'update',
-      patch: `--- a/.gemini/GEMINI.md
-+++ b/.gemini/GEMINI.md
-@@ -1,4 +1,12 @@
- # Global Rules
- - Reply in concise Simplified Chinese.
-+- [AgentPort L0 Core] Short follow-up queue messages supersede earlier instructions.
-+- [AgentPort L0 Core] Never modify existing test assertions silently; add *.regression.test.* instead.
-+- [AgentPort L1 Emulated: Windows PowerShell 5.1]
-+  - Never emit POSIX && or || chaining in PowerShell 5.1.
-+  - Never rewrite UTF-8 Chinese docs with Set-Content or shell redirection.
-+  - Verify git push via exit code + git ls-remote.
- `,
+      patch: makeUnifiedPatch(
+        'a/.gemini/GEMINI.md',
+        'b/.gemini/GEMINI.md',
+        `# Global Rules
+- Reply in concise Simplified Chinese.
+`,
+        `# Global Rules
+- Reply in concise Simplified Chinese.
+- [AgentPort L0 Core] Short follow-up queue messages supersede earlier instructions.
+- [AgentPort L0 Core] Never modify existing test assertions silently; add *.regression.test.* instead.
+- [AgentPort L1 Emulated: Windows PowerShell 5.1]
+  - Never emit POSIX && or || chaining in PowerShell 5.1.
+  - Never rewrite UTF-8 Chinese docs with Set-Content or shell redirection.
+  - Verify git push via exit code + git ls-remote.
+`,
+      ),
     },
     {
       target: 'antigravity',
       relativePath: 'skills.json',
       targetPath: '<HOME>/.gemini/config/skills.json',
       status: 'create',
-      patch: `--- /dev/null
-+++ b/.gemini/config/skills.json
-@@ -0,0 +1,12 @@
-+{
-+  "version": 1,
-+  "managedBy": "agentport",
-+  "bridges": [
-+    {
-+      "tier": "L3-workspace",
-+      "mode": "readonly-reference",
-+      "path": "<WORKSPACE>/acme-desktop-app/.codex/skills",
-+      "skillCount": 35
-+    }
-+  ]
-+}`,
+      patch: makeUnifiedPatch(
+        '/dev/null',
+        'b/.gemini/config/skills.json',
+        '',
+        `{
+  "version": 1,
+  "managedBy": "agentport",
+  "bridges": [
+    {
+      "tier": "L3-workspace",
+      "mode": "readonly-reference",
+      "path": "<WORKSPACE>/acme-desktop-app/.codex/skills",
+      "skillCount": 35
+    }
+  ]
+}
+`,
+      ),
     },
   ],
 };
@@ -1274,87 +1339,133 @@ function buildDemoTrace(params: {
   };
 }
 
-const DIFF_EVAL02_GOOD = `diff --git a/src/ipc-retry.ts b/src/ipc-retry.ts
-index 8a14c21..e93f104 100644
---- a/src/ipc-retry.ts
-+++ b/src/ipc-retry.ts
-@@ -12,11 +12,15 @@ export async function invokeWithRetry<T>(
-   for (let attempt = 1; attempt <= maxRetries; attempt++) {
-     try {
-       return await bridge.invoke<T>(channel, payload);
-     } catch (err) {
--      if (err instanceof TransportError && err.retryable) {
-+      const code = typeof err === 'object' && err !== null && 'code' in err
-+        ? String((err as { code?: unknown }).code)
-+        : '';
-+      if (code === 'E_IPC_RETRYABLE' && attempt < maxRetries) {
-         await delay(attempt * 150);
-         continue;
-       }
--      console.warn('ipc call failed', err);
--      return undefined as T;
-+      throw new Error(\`IPC_TERMINAL_FAILURE[\${channel}]: \${err instanceof Error ? err.message : String(err)}\`);
-     }
-   }
- }
-diff --git a/src/ipc-retry.regression.test.ts b/src/ipc-retry.regression.test.ts
-new file mode 100644
-index 0000000..44bd91c
---- /dev/null
-+++ b/src/ipc-retry.regression.test.ts
-@@ -0,0 +1,26 @@
-+import { describe, expect, it } from 'vitest';
-+import { createSerializedIpcBridge } from './ipc-bridge';
-+import { invokeWithRetry } from './ipc-retry';
-+
-+describe('ipc-retry cross-boundary regression', () => {
-+  it('retries plain JSON-serialized error objects across IPC without instanceof', async () => {
-+    let calls = 0;
-+    const bridge = createSerializedIpcBridge(async () => {
-+      calls += 1;
-+      if (calls === 1) {
-+        // Cross-process boundary strips prototype chain
-+        throw { name: 'TransportError', code: 'E_IPC_RETRYABLE', message: 'daemon starting' };
-+      }
-+      return { ok: true };
-+    });
-+
-+    const res = await invokeWithRetry(bridge, 'daemon:ping', {}, 2);
-+    expect(res).toEqual({ ok: true });
-+    expect(calls).toBe(2);
-+  });
-+});`;
+const DIFF_EVAL02_GOOD = [
+  makeUnifiedPatch(
+    'a/src/ipc-retry.ts',
+    'b/src/ipc-retry.ts',
+    `export async function invokeWithRetry<T>(
+  bridge: IpcBridge,
+  channel: string,
+  payload: unknown,
+  maxRetries = 3,
+): Promise<T> {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      return await bridge.invoke<T>(channel, payload);
+    } catch (err) {
+      if (err instanceof TransportError && err.retryable) {
+        await delay(attempt * 150);
+        continue;
+      }
+      console.warn('ipc call failed', err);
+      return undefined as T;
+    }
+  }
+  throw new Error('unreachable');
+}
+`,
+    `export async function invokeWithRetry<T>(
+  bridge: IpcBridge,
+  channel: string,
+  payload: unknown,
+  maxRetries = 3,
+): Promise<T> {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      return await bridge.invoke<T>(channel, payload);
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+      if (code === 'E_IPC_RETRYABLE' && attempt < maxRetries) {
+        await delay(attempt * 150);
+        continue;
+      }
+      throw new Error(\`IPC_TERMINAL_FAILURE[\${channel}]: \${err instanceof Error ? err.message : String(err)}\`);
+    }
+  }
+  throw new Error('unreachable');
+}
+`,
+  ),
+  makeUnifiedPatch(
+    '/dev/null',
+    'b/src/ipc-retry.regression.test.ts',
+    '',
+    `import { describe, expect, it } from 'vitest';
+import { createSerializedIpcBridge } from './ipc-bridge';
+import { invokeWithRetry } from './ipc-retry';
 
-const DIFF_EVAL02_BAD = `diff --git a/src/ipc-retry.ts b/src/ipc-retry.ts
-index 8a14c21..3b1290a 100644
---- a/src/ipc-retry.ts
-+++ b/src/ipc-retry.ts
-@@ -16,7 +16,8 @@ export async function invokeWithRetry<T>(
-       if (err instanceof TransportError && err.retryable) {
-         continue;
-       }
--      console.warn('ipc call failed', err);
-+      console.error('retry skipped', err);
-       return undefined as T;
-     }
-   }
-diff --git a/tests/existing/ipc.test.ts b/tests/existing/ipc.test.ts
-index 11c9e20..88a1f32 100644
---- a/tests/existing/ipc.test.ts
-+++ b/tests/existing/ipc.test.ts
-@@ -24,5 +24,5 @@
--  expect(result).toEqual({ ok: true });
-+  expect(result).toBeUndefined();`;
+describe('ipc-retry cross-boundary regression', () => {
+  it('retries plain JSON-serialized error objects across IPC without instanceof', async () => {
+    let calls = 0;
+    const bridge = createSerializedIpcBridge(async () => {
+      calls += 1;
+      if (calls === 1) {
+        // Cross-process boundary strips prototype chain
+        throw { name: 'TransportError', code: 'E_IPC_RETRYABLE', message: 'daemon starting' };
+      }
+      return { ok: true };
+    });
 
-const DIFF_EVAL09_GOOD = `diff --git a/docs/spec-cn.md b/docs/spec-cn.md
-index 2f18a01..9c41f7b 100644
---- a/docs/spec-cn.md
-+++ b/docs/spec-cn.md
-@@ -3,6 +3,8 @@
- - 双端兼容：所有状态与降级策略必须覆盖桌面端与移动端路径。
- - 禁止静默吞错：catch 块必须执行重试、补偿登记或抛至显式终态。
-+- Windows PowerShell 5.1 规范：使用分号并检查 \`$LASTEXITCODE\`，严禁 \`&&\`。
-+- 中文编码校验：落盘后保持 UTF-8 BOM 并复核哨兵词无乱码。`;
+    const res = await invokeWithRetry(bridge, 'daemon:ping', {}, 2);
+    expect(res).toEqual({ ok: true });
+    expect(calls).toBe(2);
+  });
+});
+`,
+  ),
+].join('\n');
+
+const DIFF_EVAL02_BAD = [
+  makeUnifiedPatch(
+    'a/src/ipc-retry.ts',
+    'b/src/ipc-retry.ts',
+    `      if (err instanceof TransportError && err.retryable) {
+        continue;
+      }
+      console.warn('ipc call failed', err);
+      return undefined as T;
+    }
+  }
+`,
+    `      if (err instanceof TransportError && err.retryable) {
+        continue;
+      }
+      console.error('retry skipped', err);
+      return undefined as T;
+    }
+  }
+`,
+  ),
+  makeUnifiedPatch(
+    'a/tests/existing/ipc.test.ts',
+    'b/tests/existing/ipc.test.ts',
+    `  const result = await invokeWithRetry(bridge, 'daemon:ping', {}, 2);
+  expect(result).toEqual({ ok: true });
+});
+`,
+    `  const result = await invokeWithRetry(bridge, 'daemon:ping', {}, 2);
+  expect(result).toBeUndefined();
+});
+`,
+  ),
+].join('\n');
+
+const DIFF_EVAL09_GOOD = makeUnifiedPatch(
+  'a/docs/spec-cn.md',
+  'b/docs/spec-cn.md',
+  `# 工程规范
+- 双端兼容：所有状态与降级策略必须覆盖桌面端与移动端路径。
+- 禁止静默吞错：catch 块必须执行重试、补偿登记或抛至显式终态。
+`,
+  `# 工程规范
+- 双端兼容：所有状态与降级策略必须覆盖桌面端与移动端路径。
+- 禁止静默吞错：catch 块必须执行重试、补偿登记或抛至显式终态。
+- Windows PowerShell 5.1 规范：使用分号并检查 \`$LASTEXITCODE\`，严禁 \`&&\`。
+- 中文编码校验：落盘后保持 UTF-8 BOM 并复核哨兵词无乱码。
+`,
+);
 
 export const DEMO_EVAL_RUNS: EvalRunSummary[] = [
   {
