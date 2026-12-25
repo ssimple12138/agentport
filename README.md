@@ -98,7 +98,32 @@ agentport sync --profile <dir> [--targets claude,codex,gemini,antigravity] [--dr
 agentport rollback --snapshot <id>
 agentport dlp-check <path> [--env-private <file>] [--blocklist <file>] [--allowlist <file>]
 agentport eval [--suite smoke|core] [--cases <dir>] [--profile <dir>] [--targets claude,codex,antigravity] [--dry-run-mock] [--export-promptfoo <file>] [--json]
-agentport ui [--port <n>] [--no-open] [--workspace <dir>] [--profile <dir>]
+agentport report --run <run.json> --out <report.html> [--meta <meta.json>] [--title <text>] [--json]
+agentport ui [--port <n>] [--no-open] [--workspace <dir>] [--profile <dir>] [--runs-dir <dir>]
+```
+
+---
+
+## Project-Local Verification Harness / 项目内验证体系
+
+This repository ships an executable project-local verification skill, feature map, and maintenance loop under `.agents/skills/`:
+
+- **Verification skill & feature map**: [`.agents/skills/verify-agentport/SKILL.md`](.agents/skills/verify-agentport/SKILL.md), [`.agents/skills/verify-agentport/features/README.md`](.agents/skills/verify-agentport/features/README.md) (6 modules across CLI, hardened local Daemon API, 5-view Web UI, Eval Runner, and self-contained HTML reports), and [`.agents/skills/verify-agentport/references/before-after-video.md`](.agents/skills/verify-agentport/references/before-after-video.md) (UI demo/before-after review video guide).
+- **Maintenance loop skill**: [`.agents/skills/verify-agentport-maintain/SKILL.md`](.agents/skills/verify-agentport-maintain/SKILL.md).
+- **Zero-dependency executable verification scripts**:
+
+```bash
+# 1. Read-only environment, 7-package dist, CLI binary, and preflight readiness probe
+node .agents/skills/verify-agentport/scripts/doctor.mjs
+
+# 2. Feature map coverage table, required headings, source paths, and SKILL.md UTF-8 no-BOM check
+node .agents/skills/verify-agentport/scripts/check-featuremap.mjs
+
+# 3. Out-of-repo CLI & DLP end-to-end verification (init -> scan -> dlp-check -> dry-run -> apply -> rollback)
+node .agents/skills/verify-agentport/scripts/verify-cli-and-dlp.mjs --evidence-dir <temp-evidence-dir>
+
+# 4. Isolated Daemon security (403 probes, one-time token exchange, replay block), APIs, Web UI assets & HTML report
+node .agents/skills/verify-agentport/scripts/verify-daemon-and-ui.mjs --evidence-dir <temp-evidence-dir>
 ```
 
 ---
