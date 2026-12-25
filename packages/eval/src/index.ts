@@ -62,6 +62,10 @@ export interface RunEvalSuiteOptions extends EvalRunRequest {
   codexBypassHookTrust?: boolean;
   /** Optional Claude budget cap. */
   claudeMaxBudgetUsd?: number;
+  /** Construct an isolated CLI home for `no-skill` runs (default true). */
+  isolateNoSkillHome?: boolean;
+  /** Force isolated CLI home across all variants (strips host global guidance even for with-skill). */
+  isolateCliHome?: boolean;
   /** Keep sandboxes on disk for debugging instead of deleting after grading (default false). */
   keepSandbox?: boolean;
 }
@@ -237,6 +241,8 @@ export async function runEvalSuite(
                 options.codexBypassHookTrust ??
                 evalCase.spec.hooks_under_test.length > 0,
               claudeMaxBudgetUsd: options.claudeMaxBudgetUsd,
+              isolateNoSkillHome: options.isolateNoSkillHome,
+              isolateCliHome: options.isolateCliHome,
               onTraceEvent: options.onEvent
                 ? (ev) =>
                     options.onEvent!({

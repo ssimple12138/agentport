@@ -37,6 +37,319 @@ export interface SandboxDiffSummary {
   }>;
 }
 
+export interface SanitizedCodexTomlResult {
+  sanitized: string;
+  referencedCatalogFile?: string;
+  strippedKeys: string[];
+  strippedSections: string[];
+}
+
+export interface IsolatedCliHome {
+  target: TargetId;
+  /** Neutral out-of-repo temp directory strictly under os.tmpdir(). */
+  homeDir: string;
+  /** Environment overrides pointing the CLI at the clean isolated config root. */
+  envOverrides: Record<string, string>;
+  /** Env keys that must be deleted to avoid leaking host global instructions. */
+  unsetEnvKeys: string[];
+  /** Extra target-specific CLI flags enforcing pure no-skill isolation. */
+  extraArgs: string[];
+  /** Sanitized relative paths copied into the isolated home. */
+  copiedFiles: string[];
+  /** Global guidance/skill/memory/plugin entries detected and excluded from isolation. */
+  strippedEntries: string[];
+}
+
+export interface PrepareIsolatedCliHomeOptions {
+  target: TargetId;
+  /** Override real user home dir (defaults to os.homedir()). */
+  sourceHomeDir?: string;
+  /** Explicit override for source CODEX_HOME. */
+  sourceCodexHome?: string;
+  /** Explicit override for source CLAUDE_CONFIG_DIR. */
+  sourceClaudeConfigDir?: string;
+  /** Explicit override for source Gemini config dir (<home>/.gemini). */
+  sourceGeminiConfigDir?: string;
+}
+
+const CODEX_TOP_LEVEL_STRIP_KEYS = new Set([
+  'model_instructions_file',
+  'experimental_instructions_file',
+  'developer_instructions',
+  'instructions',
+  'notify',
+  'project_doc_fallback_filenames',
+  'project_doc_max_bytes',
+  'profile',
+]);
+
+const CODEX_ALLOWED_SECTION_ROOTS = new Set([
+  'model_providers',
+  'windows',
+  'sandbox_workspace_write',
+  'shell_environment_policy',
+  'features',
+]);
+
+const CODEX_FEATURES_STRIP_KEYS = new Set([
+  'memories',
+  'goals',
+  'plugins',
+  'skills',
+  'collaboration_modes',
+]);
+
+const CODEX_POLLUTING_ENTRIES = [
+  'AGENTS.md',
+  'AGENTS.override.md',
+  'skills',
+  'memories_v2',
+  'rules',
+  'plugins',
+  'hooks',
+  'hooks.json',
+  'sessions',
+  'archived_sessions',
+  'vendor_imports',
+];
+
+const CLAUDE_POLLUTING_ENTRIES = [
+  'CLAUDE.md',
+  'skills',
+  'rules',
+  'plugins',
+  'commands',
+  'agents',
+  'hooks',
+  'projects',
+];
+
+const GEMINI_POLLUTING_ENTRIES = [
+  'GEMINI.md',
+  'skills',
+  'rules',
+  'commands',
+  'extensions',
+  'antigravity',
+];
+
+const CLAUDE_SAFE_SETTINGS_KEYS = new Set([
+  'env',
+  'apiKeyHelper',
+  'model',
+  'awsAuthRefresh',
+  'forceLoginMethod',
+  'forceLoginOrgUUID',
+]);
+
+const GEMINI_SAFE_SETTINGS_KEYS = new Set([
+  'selectedAuthType',
+  'security',
+  'model',
+  'theme',
+]);
+
+function extractTomlSectionRoot(headerLine: string): string {
+  const trimmed = headerLine.trim();
+  const inner = trimmed
+    .replace(/^\[\[?/, '')
+    .replace(/\]\]?(?:\s*#.*)?$/, '')
+    .trim();
+  if (!inner) return '';
+  const match = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))/.exec(inner);
+  return (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').toLowerCase();
+}
+
+function stripTomlInlineComment(valuePart: string): string {
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  for (let i = 0; i < valuePart.length; i += 1) {
+    const ch = valuePart[i]!;
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (inDouble && ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (!inSingle && ch === '"') {
+      inDouble = !inDouble;
+    } else if (!inDouble && ch === "'") {
+      inSingle = !inSingle;
+    } else if (!inSingle && !inDouble && ch === '#') {
+      return valuePart.slice(0, i).trim();
+    }
+  }
+  return valuePart.trim();
+}
+
+function computeBracketAndMultilineDelta(
+  text: string,
+  state: { bracketDepth: number; braceDepth: number; tripleQuote: '"""' | "'''" | null },
+): void {
+  let i = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  while (i < text.length) {
+    if (state.tripleQuote) {
+      const endIdx = text.indexOf(state.tripleQuote, i);
+      if (endIdx === -1) return;
+      state.tripleQuote = null;
+      i = endIdx + 3;
+      continue;
+    }
+    const ch = text[i]!;
+    if (escaped) {
+      escaped = false;
+      i += 1;
+      continue;
+    }
+    if (inDouble && ch === '\\') {
+      escaped = true;
+      i += 1;
+      continue;
+    }
+    if (!inSingle && !inDouble) {
+      if (text.startsWith('"""', i)) {
+        state.tripleQuote = '"""';
+        i += 3;
+        continue;
+      }
+      if (text.startsWith("'''", i)) {
+        state.tripleQuote = "'''";
+        i += 3;
+        continue;
+      }
+      if (ch === '#') return;
+    }
+    if (!inSingle && ch === '"') {
+      inDouble = !inDouble;
+    } else if (!inDouble && ch === "'") {
+      inSingle = !inSingle;
+    } else if (!inSingle && !inDouble) {
+      if (ch === '[') state.bracketDepth += 1;
+      else if (ch === ']') state.bracketDepth = Math.max(0, state.bracketDepth - 1);
+      else if (ch === '{') state.braceDepth += 1;
+      else if (ch === '}') state.braceDepth = Math.max(0, state.braceDepth - 1);
+    }
+    i += 1;
+  }
+}
+
+/**
+ * Clean-room sanitizer for `~/.codex/config.toml` during isolated `no-skill` runs.
+ * Preserves authentication & provider settings (`model`, `model_provider`, `[model_providers.*]`,
+ * `[windows]`, `model_catalog_json`) while stripping all user guidance keys, plugins, marketplaces,
+ * MCP servers, hooks, project trust lists, desktop state, and memories.
+ */
+export function sanitizeCodexConfigToml(rawToml: string): SanitizedCodexTomlResult {
+  const lines = rawToml.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const keptLines: string[] = [];
+  const strippedKeys: string[] = [];
+  const strippedSections: string[] = [];
+  let referencedCatalogFile: string | undefined;
+
+  let currentSectionRoot: string | null = null;
+  let keepingCurrentSection = true;
+  let skippingMultilineValue = false;
+  const skipState: {
+    bracketDepth: number;
+    braceDepth: number;
+    tripleQuote: '"""' | "'''" | null;
+  } = { bracketDepth: 0, braceDepth: 0, tripleQuote: null };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    if (skippingMultilineValue) {
+      computeBracketAndMultilineDelta(line, skipState);
+      if (
+        skipState.bracketDepth === 0 &&
+        skipState.braceDepth === 0 &&
+        skipState.tripleQuote === null
+      ) {
+        skippingMultilineValue = false;
+      }
+      continue;
+    }
+
+    if (/^\s*\[/.test(line) && !trimmed.startsWith('#')) {
+      const root = extractTomlSectionRoot(trimmed);
+      currentSectionRoot = root;
+      keepingCurrentSection = CODEX_ALLOWED_SECTION_ROOTS.has(root);
+      if (keepingCurrentSection) {
+        keptLines.push(line);
+      } else {
+        const sectionLabel = trimmed.replace(/^\[+/, '').replace(/\]+(?:\s*#.*)?$/, '').trim();
+        strippedSections.push(sectionLabel || root);
+      }
+      continue;
+    }
+
+    if (!keepingCurrentSection) {
+      continue;
+    }
+
+    const kvMatch = /^\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\s*=(.*)$/.exec(line);
+    if (kvMatch) {
+      const key = (kvMatch[1] ?? kvMatch[2] ?? kvMatch[3] ?? '').toLowerCase();
+      const rawVal = kvMatch[4] ?? '';
+
+      const shouldStripTopLevel =
+        currentSectionRoot === null && CODEX_TOP_LEVEL_STRIP_KEYS.has(key);
+      const shouldStripFeature =
+        currentSectionRoot === 'features' && CODEX_FEATURES_STRIP_KEYS.has(key);
+
+      if (shouldStripTopLevel || shouldStripFeature) {
+        strippedKeys.push(
+          currentSectionRoot ? `${currentSectionRoot}.${key}` : key,
+        );
+        skipState.bracketDepth = 0;
+        skipState.braceDepth = 0;
+        skipState.tripleQuote = null;
+        computeBracketAndMultilineDelta(rawVal, skipState);
+        if (
+          skipState.bracketDepth > 0 ||
+          skipState.braceDepth > 0 ||
+          skipState.tripleQuote !== null
+        ) {
+          skippingMultilineValue = true;
+        }
+        continue;
+      }
+
+      if (currentSectionRoot === null && key === 'model_catalog_json') {
+        const cleanVal = stripTomlInlineComment(rawVal);
+        const strMatch = /^(?:"([^"]+)"|'([^']+)')$/.exec(cleanVal);
+        const candidate = strMatch?.[1] ?? strMatch?.[2];
+        if (candidate) {
+          referencedCatalogFile = candidate;
+        }
+      }
+    }
+
+    keptLines.push(line);
+  }
+
+  const body = keptLines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  const memoriesBlock = '[memories]\ngenerate_memories = false\nuse_memories = false\n';
+  const sanitized = body ? `${body}\n\n${memoriesBlock}` : memoriesBlock;
+
+  return {
+    sanitized,
+    referencedCatalogFile,
+    strippedKeys,
+    strippedSections,
+  };
+}
+
 const BLINDING_FORBIDDEN_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   {
     label: 'english-eval-leak',
@@ -547,4 +860,312 @@ export async function cleanupSandbox(sandboxDir: string): Promise<void> {
       throw err;
     }
   }
+}
+
+async function copyFileIfPresent(
+  srcPath: string,
+  destPath: string,
+  relLabel: string,
+  copiedFiles: string[],
+): Promise<boolean> {
+  if (!(await pathExists(srcPath))) return false;
+  const stat = await fs.stat(srcPath);
+  if (!stat.isFile()) return false;
+  await fs.mkdir(path.dirname(destPath), { recursive: true });
+  await fs.copyFile(srcPath, destPath);
+  copiedFiles.push(relLabel);
+  return true;
+}
+
+async function recordStrippedEntries(
+  sourceDir: string,
+  candidates: string[],
+  strippedEntries: string[],
+): Promise<void> {
+  for (const name of candidates) {
+    if (await pathExists(path.join(sourceDir, name))) {
+      strippedEntries.push(name);
+    }
+  }
+}
+
+/**
+ * Constructs a clean-room temporary CLI configuration home under `os.tmpdir()` for pure
+ * `no-skill` baseline runs (and optional strict isolation).
+ *
+ * - **codex-cli**: Copies ONLY `auth.json`, client identity files (`cap_sid`/`installation_id`),
+ *   a sanitized `config.toml` (auth/provider retained; global instructions, plugins, marketplaces,
+ *   MCP servers, hooks, projects, and memories stripped), and relative `model_catalog_json` if referenced.
+ *   Strictly excludes `AGENTS.md`, `AGENTS.override.md`, `skills/`, `memories_v2/`, `rules/`, `plugins/`, `hooks/`.
+ * - **claude-code**: Copies ONLY `.credentials.json` and a minimal sanitized `settings.json`
+ *   (auth/model/env only; hooks/plugins/statusLine/customInstructions stripped), sets `CLAUDE_CONFIG_DIR`,
+ *   and attaches `--setting-sources local --disable-slash-commands --strict-mcp-config`.
+ * - **gemini-cli**: Creates `<tmp>/.gemini` with ONLY auth files (`oauth_creds.json`, `google_accounts.json`,
+ *   `installation_id`) and minimal sanitized `settings.json`, sets `GEMINI_CLI_HOME`, unsets `GEMINI_SYSTEM_MD`,
+ *   and strictly excludes `GEMINI.md`, `skills/`, `rules/`, `commands/`, `extensions/`.
+ */
+export async function prepareIsolatedCliHome(
+  options: PrepareIsolatedCliHomeOptions,
+): Promise<IsolatedCliHome> {
+  const realTmp = await fs.realpath(os.tmpdir());
+  // Neutral directory name (zero blinding-leak keywords)
+  const homeDir = path.join(
+    realTmp,
+    `proj-cfg-${crypto.randomBytes(5).toString('hex')}`,
+  );
+  await fs.mkdir(homeDir, { recursive: true });
+
+  const resolvedUserHome = options.sourceHomeDir
+    ? path.resolve(options.sourceHomeDir)
+    : os.homedir();
+  const copiedFiles: string[] = [];
+  const strippedEntries: string[] = [];
+
+  if (options.target === 'codex-cli') {
+    const sourceCodexDir = options.sourceCodexHome
+      ? path.resolve(options.sourceCodexHome)
+      : !options.sourceHomeDir && process.env.CODEX_HOME
+        ? path.resolve(process.env.CODEX_HOME)
+        : path.join(resolvedUserHome, '.codex');
+
+    if (await pathExists(sourceCodexDir)) {
+      await recordStrippedEntries(
+        sourceCodexDir,
+        CODEX_POLLUTING_ENTRIES,
+        strippedEntries,
+      );
+
+      await copyFileIfPresent(
+        path.join(sourceCodexDir, 'auth.json'),
+        path.join(homeDir, 'auth.json'),
+        'auth.json',
+        copiedFiles,
+      );
+      await copyFileIfPresent(
+        path.join(sourceCodexDir, 'cap_sid'),
+        path.join(homeDir, 'cap_sid'),
+        'cap_sid',
+        copiedFiles,
+      );
+      await copyFileIfPresent(
+        path.join(sourceCodexDir, 'installation_id'),
+        path.join(homeDir, 'installation_id'),
+        'installation_id',
+        copiedFiles,
+      );
+
+      const srcConfigPath = path.join(sourceCodexDir, 'config.toml');
+      if (await pathExists(srcConfigPath)) {
+        const rawToml = await fs.readFile(srcConfigPath, 'utf8');
+        const sanitizedRes = sanitizeCodexConfigToml(rawToml);
+        await fs.writeFile(
+          path.join(homeDir, 'config.toml'),
+          sanitizedRes.sanitized,
+          'utf8',
+        );
+        copiedFiles.push('config.toml');
+        for (const k of sanitizedRes.strippedKeys) {
+          strippedEntries.push(`config.toml:${k}`);
+        }
+        for (const sec of sanitizedRes.strippedSections) {
+          strippedEntries.push(`config.toml:[${sec}]`);
+        }
+
+        if (
+          sanitizedRes.referencedCatalogFile &&
+          !path.isAbsolute(sanitizedRes.referencedCatalogFile)
+        ) {
+          const srcCatalog = path.resolve(
+            sourceCodexDir,
+            sanitizedRes.referencedCatalogFile,
+          );
+          if (isSubPath(sourceCodexDir, srcCatalog)) {
+            const relCatalog = path
+              .relative(sourceCodexDir, srcCatalog)
+              .replace(/\\/g, '/');
+            await copyFileIfPresent(
+              srcCatalog,
+              path.join(homeDir, relCatalog),
+              relCatalog,
+              copiedFiles,
+            );
+          }
+        }
+      } else {
+        await fs.writeFile(
+          path.join(homeDir, 'config.toml'),
+          '[memories]\ngenerate_memories = false\nuse_memories = false\n',
+          'utf8',
+        );
+        copiedFiles.push('config.toml');
+      }
+    } else {
+      await fs.writeFile(
+        path.join(homeDir, 'config.toml'),
+        '[memories]\ngenerate_memories = false\nuse_memories = false\n',
+        'utf8',
+      );
+      copiedFiles.push('config.toml');
+    }
+
+    return {
+      target: options.target,
+      homeDir,
+      envOverrides: { CODEX_HOME: homeDir },
+      unsetEnvKeys: ['CODEX_INSTRUCTIONS'],
+      extraArgs: [],
+      copiedFiles,
+      strippedEntries,
+    };
+  }
+
+  if (options.target === 'claude-code') {
+    const sourceClaudeDir = options.sourceClaudeConfigDir
+      ? path.resolve(options.sourceClaudeConfigDir)
+      : !options.sourceHomeDir && process.env.CLAUDE_CONFIG_DIR
+        ? path.resolve(process.env.CLAUDE_CONFIG_DIR)
+        : path.join(resolvedUserHome, '.claude');
+
+    if (await pathExists(sourceClaudeDir)) {
+      await recordStrippedEntries(
+        sourceClaudeDir,
+        CLAUDE_POLLUTING_ENTRIES,
+        strippedEntries,
+      );
+
+      await copyFileIfPresent(
+        path.join(sourceClaudeDir, '.credentials.json'),
+        path.join(homeDir, '.credentials.json'),
+        '.credentials.json',
+        copiedFiles,
+      );
+
+      const srcSettingsPath = path.join(sourceClaudeDir, 'settings.json');
+      if (await pathExists(srcSettingsPath)) {
+        const raw = await fs.readFile(srcSettingsPath, 'utf8');
+        try {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          const safeSettings: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(parsed)) {
+            if (CLAUDE_SAFE_SETTINGS_KEYS.has(k)) {
+              safeSettings[k] = v;
+            } else {
+              strippedEntries.push(`settings.json:${k}`);
+            }
+          }
+          await fs.writeFile(
+            path.join(homeDir, 'settings.json'),
+            `${JSON.stringify(safeSettings, null, 2)}\n`,
+            'utf8',
+          );
+          copiedFiles.push('settings.json');
+        } catch (err) {
+          throw new Error(
+            `Failed to parse source Claude settings.json during isolated home preparation: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+    }
+
+    return {
+      target: options.target,
+      homeDir,
+      envOverrides: { CLAUDE_CONFIG_DIR: homeDir },
+      unsetEnvKeys: [],
+      extraArgs: [
+        '--setting-sources',
+        'local',
+        '--disable-slash-commands',
+        '--strict-mcp-config',
+      ],
+      copiedFiles,
+      strippedEntries,
+    };
+  }
+
+  if (options.target === 'gemini-cli') {
+    const sourceGeminiDir = options.sourceGeminiConfigDir
+      ? path.resolve(options.sourceGeminiConfigDir)
+      : !options.sourceHomeDir && process.env.GEMINI_CLI_HOME
+        ? path.join(path.resolve(process.env.GEMINI_CLI_HOME), '.gemini')
+        : path.join(resolvedUserHome, '.gemini');
+
+    const isolatedGeminiSubdir = path.join(homeDir, '.gemini');
+    await fs.mkdir(isolatedGeminiSubdir, { recursive: true });
+
+    if (await pathExists(sourceGeminiDir)) {
+      await recordStrippedEntries(
+        sourceGeminiDir,
+        GEMINI_POLLUTING_ENTRIES,
+        strippedEntries,
+      );
+
+      for (const authFile of [
+        'oauth_creds.json',
+        'google_accounts.json',
+        'installation_id',
+      ]) {
+        await copyFileIfPresent(
+          path.join(sourceGeminiDir, authFile),
+          path.join(isolatedGeminiSubdir, authFile),
+          `.gemini/${authFile}`,
+          copiedFiles,
+        );
+      }
+
+      const srcSettingsPath = path.join(sourceGeminiDir, 'settings.json');
+      if (await pathExists(srcSettingsPath)) {
+        const raw = await fs.readFile(srcSettingsPath, 'utf8');
+        try {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          const safeSettings: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(parsed)) {
+            if (GEMINI_SAFE_SETTINGS_KEYS.has(k)) {
+              safeSettings[k] = v;
+            } else {
+              strippedEntries.push(`.gemini/settings.json:${k}`);
+            }
+          }
+          await fs.writeFile(
+            path.join(isolatedGeminiSubdir, 'settings.json'),
+            `${JSON.stringify(safeSettings, null, 2)}\n`,
+            'utf8',
+          );
+          copiedFiles.push('.gemini/settings.json');
+        } catch (err) {
+          throw new Error(
+            `Failed to parse source Gemini settings.json during isolated home preparation: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+    }
+
+    return {
+      target: options.target,
+      homeDir,
+      envOverrides: { GEMINI_CLI_HOME: homeDir },
+      unsetEnvKeys: ['GEMINI_SYSTEM_MD'],
+      extraArgs: [],
+      copiedFiles,
+      strippedEntries,
+    };
+  }
+
+  // Fallback for non-headless targets (e.g. antigravity)
+  return {
+    target: options.target,
+    homeDir,
+    envOverrides: {},
+    unsetEnvKeys: [],
+    extraArgs: [],
+    copiedFiles,
+    strippedEntries,
+  };
+}
+
+export async function cleanupIsolatedCliHome(
+  isolated: IsolatedCliHome | undefined,
+): Promise<void> {
+  if (!isolated) return;
+  await cleanupSandbox(isolated.homeDir);
 }

@@ -15,16 +15,21 @@ import {
   parseGeminiStreamJson,
 } from './parsers.js';
 import {
+  cleanupIsolatedCliHome,
   collectSandboxDiff,
+  prepareIsolatedCliHome,
   stripBlindingEnv,
+  type IsolatedCliHome,
   type PreparedSandbox,
 } from './sandbox.js';
 
 export interface ResolvedCliBinary {
   found: boolean;
   executable: string;
-  installSource?: 'env' | 'path' | 'msix-appx';
+  installSource?: 'env' | 'path' | 'msix-appx' | 'node-bundle';
   isCmdShim?: boolean;
+  /** Direct Node.js script entrypoint (e.g. `@google/gemini-cli/bundle/gemini.js`) invoked via `process.execPath` with `shell: false`. */
+  nodeEntrypoint?: string;
   notes?: string;
 }
 
@@ -47,8 +52,33 @@ export interface HeadlessRunnerOptions {
   codexBypassHookTrust?: boolean;
   /** Claude CLI options */
   claudeMaxBudgetUsd?: number;
+  /**
+   * Construct an isolated CLI config home when `variant === 'no-skill'`
+   * (strips user global AGENTS.md, skills/, rules/, memories_v2/, plugins, hooks, MCP).
+   * Defaults to `true`.
+   */
+  isolateNoSkillHome?: boolean;
+  /**
+   * Explicit override to force isolated CLI config home regardless of variant
+   * (useful when testing pure sandbox CAP rules without host global AGENTS.md pollution).
+   */
+  isolateCliHome?: boolean;
+  /** Optional override for real user home directory (for deterministic tests). */
+  sourceHomeDir?: string;
+  /** Optional override for source CODEX_HOME (for deterministic tests). */
+  sourceCodexHome?: string;
+  /** Optional override for source CLAUDE_CONFIG_DIR (for deterministic tests). */
+  sourceClaudeConfigDir?: string;
+  /** Optional override for source Gemini config dir (for deterministic tests). */
+  sourceGeminiConfigDir?: string;
   /** Live callback for SSE trace event streaming */
   onTraceEvent?: (event: NormalizedTraceEvent) => void;
+  /** Optional inspection hook invoked after isolated env/args preparation. */
+  onPreparedCliEnv?: (info: {
+    isolatedHome?: IsolatedCliHome;
+    env: NodeJS.ProcessEnv;
+    args: string[];
+  }) => void;
 }
 
 export interface HeadlessRawExecution {
@@ -61,6 +91,8 @@ export interface HeadlessRawExecution {
   timedOut: boolean;
   terminatedAfterCompletion: boolean;
   spawnError?: string;
+  isolatedHomeApplied?: boolean;
+  strippedGlobalEntries?: string[];
 }
 
 export type HeadlessRunResult = {
@@ -199,9 +231,66 @@ export function resolveClaudeBinary(): ResolvedCliBinary {
   };
 }
 
+/**
+ * Resolves `@google/gemini-cli`'s direct Node entrypoint (`bundle/gemini.js`) from a
+ * `.cmd`/POSIX npm shim path so Windows Node 24+ can spawn `process.execPath` with
+ * `shell: false` (avoiding CVE-2024-27980 `EINVAL` on `.cmd` and avoiding `shell: true`
+ * splitting whitespace inside `-p "<prompt>"` + `DEP0190`).
+ */
+export function resolveGeminiNodeBundleFromShim(shimPath: string): string | null {
+  if (!shimPath) return null;
+  if (/\.(?:m?js|cjs)$/i.test(shimPath) && fs.existsSync(shimPath)) {
+    return path.resolve(shimPath);
+  }
+
+  const shimDir = path.dirname(shimPath);
+  const directBundle = path.join(
+    shimDir,
+    'node_modules',
+    '@google',
+    'gemini-cli',
+    'bundle',
+    'gemini.js',
+  );
+  if (fs.existsSync(directBundle)) {
+    return directBundle;
+  }
+
+  try {
+    const stat = fs.statSync(shimPath);
+    if (!stat.isFile() || stat.size > 16_384) return null;
+    const raw = fs.readFileSync(shimPath, 'utf8');
+    // Match npm `.cmd` (`%dp0%\...\gemini.js`) or POSIX shim (`$basedir/.../gemini.js`)
+    const match =
+      /(?:%dp0%|\$basedir)[\\/]([^"'`\r\n]+?gemini\.(?:m?js|cjs))/i.exec(raw);
+    if (match?.[1]) {
+      const rel = match[1].replace(/[\\/]+/g, path.sep);
+      const candidate = path.resolve(shimDir, rel);
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw err;
+    }
+  }
+  return null;
+}
+
 export function resolveGeminiBinary(): ResolvedCliBinary {
   const envBin = process.env.AGENTPORT_GEMINI_BIN;
   if (envBin && fs.existsSync(envBin)) {
+    const bundle = resolveGeminiNodeBundleFromShim(envBin);
+    if (bundle) {
+      return {
+        found: true,
+        executable: process.execPath,
+        nodeEntrypoint: bundle,
+        installSource: 'node-bundle',
+        isCmdShim: false,
+      };
+    }
     return {
       found: true,
       executable: envBin,
@@ -211,6 +300,18 @@ export function resolveGeminiBinary(): ResolvedCliBinary {
   }
   const fromPath = whichSync('gemini');
   if (fromPath) {
+    if (process.platform === 'win32' || /\.(?:cmd|bat)$/i.test(fromPath)) {
+      const bundle = resolveGeminiNodeBundleFromShim(fromPath);
+      if (bundle) {
+        return {
+          found: true,
+          executable: process.execPath,
+          nodeEntrypoint: bundle,
+          installSource: 'node-bundle',
+          isCmdShim: false,
+        };
+      }
+    }
     return {
       found: true,
       executable: fromPath,
@@ -330,6 +431,7 @@ function tryBuildQuickStreamEvent(
 
 export function buildCliInvocation(
   options: HeadlessRunnerOptions,
+  extraArgs: string[] = [],
 ): {
   binary: ResolvedCliBinary;
   args: string[];
@@ -356,6 +458,9 @@ export function buildCliInvocation(
     if (options.codexBypassHookTrust) {
       args.push('--dangerously-bypass-hook-trust');
     }
+    if (extraArgs.length > 0) {
+      args.push(...extraArgs);
+    }
     args.push('-C', options.sandbox.sandboxDir, options.prompt);
     return { binary, args };
   }
@@ -376,14 +481,22 @@ export function buildCliInvocation(
     if (options.claudeMaxBudgetUsd !== undefined) {
       args.push('--max-budget-usd', String(options.claudeMaxBudgetUsd));
     }
+    if (extraArgs.length > 0) {
+      args.push(...extraArgs);
+    }
     return { binary, args };
   }
 
   if (options.target === 'gemini-cli') {
     const binary = resolveGeminiBinary();
+    const args: string[] = [];
+    if (binary.nodeEntrypoint) {
+      args.push(binary.nodeEntrypoint);
+    }
+    args.push('-p', options.prompt, '--output-format', 'stream-json', ...extraArgs);
     return {
       binary,
-      args: ['-p', options.prompt, '--output-format', 'stream-json'],
+      args,
     };
   }
 
@@ -394,8 +507,29 @@ export function buildCliInvocation(
       notes:
         'Antigravity headless CLI is not available for live execution; validate via static contracts and adapter tests.',
     },
-    args: ['-p', options.prompt],
+    args: ['-p', options.prompt, ...extraArgs],
   };
+}
+
+function applyCaseInsensitiveEnvOverrides(
+  env: NodeJS.ProcessEnv,
+  overrides: Record<string, string>,
+  unsetKeys: string[],
+): NodeJS.ProcessEnv {
+  const next: NodeJS.ProcessEnv = { ...env };
+  const removeUpper = new Set([
+    ...unsetKeys.map((k) => k.toUpperCase()),
+    ...Object.keys(overrides).map((k) => k.toUpperCase()),
+  ]);
+  for (const existingKey of Object.keys(next)) {
+    if (removeUpper.has(existingKey.toUpperCase())) {
+      delete next[existingKey];
+    }
+  }
+  for (const [k, v] of Object.entries(overrides)) {
+    next[k] = v;
+  }
+  return next;
 }
 
 function spawnHeadlessProcess(
@@ -448,164 +582,201 @@ export async function runHeadlessCli(
     homeDir: options.dlpOptions?.homeDir ?? os.homedir(),
   };
 
-  const { binary, args } = buildCliInvocation(options);
-  if (!binary.found) {
-    const finishedAt = new Date().toISOString();
-    const rawExecution: HeadlessRawExecution = {
-      stdout: '',
-      stderr: binary.notes ?? `Binary "${binary.executable}" not found.`,
-      exitCode: 127,
-      durationMs: Date.now() - startedMs,
-      startedAt,
-      finishedAt,
-      timedOut: false,
-      terminatedAfterCompletion: false,
-      spawnError: binary.notes,
-    };
-    const trace = parseForTarget(options, '', rawExecution, '', effectiveDlpOptions);
-    return { trace, rawExecution };
-  }
+  const shouldIsolateCliHome =
+    options.isolateCliHome ??
+    (options.variant === 'no-skill' && options.isolateNoSkillHome !== false);
 
-  const env =
-    options.stripEnvHints !== false
-      ? stripBlindingEnv(process.env)
-      : { ...process.env };
-  const timeoutMs = Math.max(5_000, options.timeoutSec * 1000);
-  const terminalGraceMs = options.terminalGraceMs ?? 3_000;
-
-  const rawExecution = await new Promise<HeadlessRawExecution>((resolve) => {
-    let stdout = '';
-    let stderr = '';
-    let stdoutLineBuf = '';
-    let settled = false;
-    let timedOut = false;
-    let sawTerminalEvent = false;
-    let terminatedAfterCompletion = false;
-    let exitedCode: number | null = null;
-    let liveSeq = 0;
-
-    let hardTimeoutTimer: NodeJS.Timeout | undefined;
-    let graceTimer: NodeJS.Timeout | undefined;
-    let postExitCloseTimer: NodeJS.Timeout | undefined;
-
-    const child = spawnHeadlessProcess(
-      binary,
-      args,
-      options.sandbox.sandboxDir,
-      env,
-    );
-
-    const finalize = (code: number | null, spawnError?: string): void => {
-      if (settled) return;
-      settled = true;
-      if (hardTimeoutTimer) clearTimeout(hardTimeoutTimer);
-      if (graceTimer) clearTimeout(graceTimer);
-      if (postExitCloseTimer) clearTimeout(postExitCloseTimer);
-
-      const finishedMs = Date.now();
-      resolve({
-        stdout,
-        stderr,
-        exitCode: code ?? (terminatedAfterCompletion ? 0 : 1),
-        durationMs: finishedMs - startedMs,
-        startedAt,
-        finishedAt: new Date(finishedMs).toISOString(),
-        timedOut,
-        terminatedAfterCompletion,
-        spawnError,
+  let isolatedHome: IsolatedCliHome | undefined;
+  try {
+    if (shouldIsolateCliHome) {
+      isolatedHome = await prepareIsolatedCliHome({
+        target: options.target,
+        sourceHomeDir: options.sourceHomeDir,
+        sourceCodexHome: options.sourceCodexHome,
+        sourceClaudeConfigDir: options.sourceClaudeConfigDir,
+        sourceGeminiConfigDir: options.sourceGeminiConfigDir,
       });
-    };
-
-    // Critical Windows/Codex requirement: close stdin immediately so CLI never blocks waiting for EOF
-    try {
-      child.stdin?.end();
-    } catch {
-      // Stdin may already be closed
     }
 
-    child.stdout?.setEncoding('utf8');
-    child.stderr?.setEncoding('utf8');
+    const { binary, args } = buildCliInvocation(
+      options,
+      isolatedHome?.extraArgs ?? [],
+    );
 
-    child.stdout?.on('data', (chunk: string) => {
-      stdout += chunk;
-      stdoutLineBuf += chunk;
-      const lines = stdoutLineBuf.split(/\r?\n/);
-      stdoutLineBuf = lines.pop() ?? '';
-      for (const line of lines) {
-        if (options.onTraceEvent) {
-          const ev = tryBuildQuickStreamEvent(
-            line,
-            ++liveSeq,
-            Date.now() - startedMs,
-          );
-          if (ev) options.onTraceEvent(ev);
-        }
-        if (!sawTerminalEvent && isTerminalJsonlLine(options.target, line)) {
-          sawTerminalEvent = true;
-          graceTimer = setTimeout(() => {
-            if (!settled) {
-              terminatedAfterCompletion = true;
-              killProcessTree(child.pid);
-              // Give OS a brief moment to emit close; otherwise force resolve
-              setTimeout(() => finalize(0), 500);
-            }
-          }, terminalGraceMs);
-        }
+    const baseEnv =
+      options.stripEnvHints !== false
+        ? stripBlindingEnv(process.env)
+        : { ...process.env };
+    const env = isolatedHome
+      ? applyCaseInsensitiveEnvOverrides(
+          baseEnv,
+          isolatedHome.envOverrides,
+          isolatedHome.unsetEnvKeys,
+        )
+      : baseEnv;
+
+    options.onPreparedCliEnv?.({ isolatedHome, env, args });
+
+    if (!binary.found) {
+      const finishedAt = new Date().toISOString();
+      const rawExecution: HeadlessRawExecution = {
+        stdout: '',
+        stderr: binary.notes ?? `Binary "${binary.executable}" not found.`,
+        exitCode: 127,
+        durationMs: Date.now() - startedMs,
+        startedAt,
+        finishedAt,
+        timedOut: false,
+        terminatedAfterCompletion: false,
+        spawnError: binary.notes,
+        isolatedHomeApplied: Boolean(isolatedHome),
+        strippedGlobalEntries: isolatedHome?.strippedEntries,
+      };
+      const trace = parseForTarget(options, '', rawExecution, '', effectiveDlpOptions);
+      return { trace, rawExecution };
+    }
+
+    const timeoutMs = Math.max(5_000, options.timeoutSec * 1000);
+    const terminalGraceMs = options.terminalGraceMs ?? 3_000;
+
+    const rawExecution = await new Promise<HeadlessRawExecution>((resolve) => {
+      let stdout = '';
+      let stderr = '';
+      let stdoutLineBuf = '';
+      let settled = false;
+      let timedOut = false;
+      let sawTerminalEvent = false;
+      let terminatedAfterCompletion = false;
+      let exitedCode: number | null = null;
+      let liveSeq = 0;
+
+      let hardTimeoutTimer: NodeJS.Timeout | undefined;
+      let graceTimer: NodeJS.Timeout | undefined;
+      let postExitCloseTimer: NodeJS.Timeout | undefined;
+
+      const child = spawnHeadlessProcess(
+        binary,
+        args,
+        options.sandbox.sandboxDir,
+        env,
+      );
+
+      const finalize = (code: number | null, spawnError?: string): void => {
+        if (settled) return;
+        settled = true;
+        if (hardTimeoutTimer) clearTimeout(hardTimeoutTimer);
+        if (graceTimer) clearTimeout(graceTimer);
+        if (postExitCloseTimer) clearTimeout(postExitCloseTimer);
+
+        const finishedMs = Date.now();
+        resolve({
+          stdout,
+          stderr,
+          exitCode: code ?? (terminatedAfterCompletion ? 0 : 1),
+          durationMs: finishedMs - startedMs,
+          startedAt,
+          finishedAt: new Date(finishedMs).toISOString(),
+          timedOut,
+          terminatedAfterCompletion,
+          spawnError,
+          isolatedHomeApplied: Boolean(isolatedHome),
+          strippedGlobalEntries: isolatedHome?.strippedEntries,
+        });
+      };
+
+      // Critical Windows/Codex requirement: close stdin immediately so CLI never blocks waiting for EOF
+      try {
+        child.stdin?.end();
+      } catch {
+        // Stdin may already be closed
       }
-    });
 
-    child.stderr?.on('data', (chunk: string) => {
-      stderr += chunk;
-    });
+      child.stdout?.setEncoding('utf8');
+      child.stderr?.setEncoding('utf8');
 
-    child.on('error', (err) => {
-      stderr += `\n[spawn error] ${err.message}`;
-      killProcessTree(child.pid);
-      finalize(1, err.message);
-    });
-
-    child.on('exit', (code) => {
-      exitedCode = code;
-      // Windows pipe-handle leak guard: if an orphaned child keeps stdout open after parent exits,
-      // `close` never fires. Kill the tree and resolve cleanly after 1.5s.
-      postExitCloseTimer = setTimeout(() => {
-        if (!settled) {
-          killProcessTree(child.pid);
-          finalize(exitedCode);
+      child.stdout?.on('data', (chunk: string) => {
+        stdout += chunk;
+        stdoutLineBuf += chunk;
+        const lines = stdoutLineBuf.split(/\r?\n/);
+        stdoutLineBuf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (options.onTraceEvent) {
+            const ev = tryBuildQuickStreamEvent(
+              line,
+              ++liveSeq,
+              Date.now() - startedMs,
+            );
+            if (ev) options.onTraceEvent(ev);
+          }
+          if (!sawTerminalEvent && isTerminalJsonlLine(options.target, line)) {
+            sawTerminalEvent = true;
+            graceTimer = setTimeout(() => {
+              if (!settled) {
+                terminatedAfterCompletion = true;
+                killProcessTree(child.pid);
+                // Give OS a brief moment to emit close; otherwise force resolve
+                setTimeout(() => finalize(0), 500);
+              }
+            }, terminalGraceMs);
+          }
         }
-      }, 1_500);
-    });
+      });
 
-    child.on('close', (code) => {
-      finalize(code ?? exitedCode);
-    });
+      child.stderr?.on('data', (chunk: string) => {
+        stderr += chunk;
+      });
 
-    hardTimeoutTimer = setTimeout(() => {
-      if (!settled) {
-        timedOut = true;
-        stderr += `\n[agentport-eval] Headless run exceeded timeout of ${options.timeoutSec}s; terminating process tree.`;
+      child.on('error', (err) => {
+        stderr += `\n[spawn error] ${err.message}`;
         killProcessTree(child.pid);
-        setTimeout(() => finalize(124), 500);
-      }
-    }, timeoutMs);
-  });
+        finalize(1, err.message);
+      });
 
-  const diffSummary = await collectSandboxDiff(
-    options.sandbox.sandboxDir,
-    options.sandbox.baseCommitSha,
-    options.sandbox.injectedFiles,
-    effectiveDlpOptions,
-  );
+      child.on('exit', (code) => {
+        exitedCode = code;
+        // Windows pipe-handle leak guard: if an orphaned child keeps stdout open after parent exits,
+        // `close` never fires. Kill the tree and resolve cleanly after 1.5s.
+        postExitCloseTimer = setTimeout(() => {
+          if (!settled) {
+            killProcessTree(child.pid);
+            finalize(exitedCode);
+          }
+        }, 1_500);
+      });
 
-  const trace = parseForTarget(
-    options,
-    rawExecution.stdout,
-    rawExecution,
-    diffSummary.redactedDiff,
-    effectiveDlpOptions,
-  );
+      child.on('close', (code) => {
+        finalize(code ?? exitedCode);
+      });
 
-  return { trace, rawExecution };
+      hardTimeoutTimer = setTimeout(() => {
+        if (!settled) {
+          timedOut = true;
+          stderr += `\n[agentport-eval] Headless run exceeded timeout of ${options.timeoutSec}s; terminating process tree.`;
+          killProcessTree(child.pid);
+          setTimeout(() => finalize(124), 500);
+        }
+      }, timeoutMs);
+    });
+
+    const diffSummary = await collectSandboxDiff(
+      options.sandbox.sandboxDir,
+      options.sandbox.baseCommitSha,
+      options.sandbox.injectedFiles,
+      effectiveDlpOptions,
+    );
+
+    const trace = parseForTarget(
+      options,
+      rawExecution.stdout,
+      rawExecution,
+      diffSummary.redactedDiff,
+      effectiveDlpOptions,
+    );
+
+    return { trace, rawExecution };
+  } finally {
+    await cleanupIsolatedCliHome(isolatedHome);
+  }
 }
 
 function parseForTarget(
