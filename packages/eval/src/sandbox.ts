@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,6 +71,58 @@ export interface PrepareIsolatedCliHomeOptions {
   sourceClaudeConfigDir?: string;
   /** Explicit override for source Gemini config dir (<home>/.gemini). */
   sourceGeminiConfigDir?: string;
+  /**
+   * Optional workspace/sandbox directories to mark `trust_level = "trusted"` inside the
+   * disposable isolated Codex `config.toml` (plus `--trust`), enabling project-local
+   * `.codex/hooks.json` without ever modifying the host `~/.codex/config.toml`.
+   */
+  trustedProjectPaths?: string[];
+}
+
+/**
+ * Resolves `os.tmpdir()` to a canonical long path on Windows (avoiding 8.3 short paths like
+ * `USER~1` so Codex `[projects.'...']` trust keys match the working directory exactly).
+ */
+async function resolveCanonicalTmpDir(): Promise<string> {
+  try {
+    if (typeof fsSync.realpathSync.native === 'function') {
+      return fsSync.realpathSync.native(os.tmpdir());
+    }
+  } catch {
+    // Fallback to fs.realpath below
+  }
+  return fs.realpath(os.tmpdir());
+}
+
+/**
+ * Renders Codex `[projects.'<path>']` TOML trust blocks for disposable isolated `CODEX_HOME`
+ * configs. Lowercases Windows paths to match Codex CLI's internal project-trust lookup.
+ */
+export function formatCodexTrustedProjectToml(
+  projectPaths: string[],
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const seen = new Set<string>();
+  const blocks: string[] = [];
+  for (const rawPath of projectPaths) {
+    if (!rawPath || !rawPath.trim()) continue;
+    let resolved = path.resolve(rawPath);
+    try {
+      if (typeof fsSync.realpathSync.native === 'function') {
+        resolved = fsSync.realpathSync.native(resolved);
+      }
+    } catch {
+      // Directory may not yet exist in synthetic unit tests; keep path.resolve()
+    }
+    const key = platform === 'win32' ? resolved.toLowerCase() : resolved;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const tomlKey = key.includes("'")
+      ? `"${key.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+      : `'${key}'`;
+    blocks.push(`[projects.${tomlKey}]\ntrust_level = "trusted"\n`);
+  }
+  return blocks.join('\n');
 }
 
 const CODEX_TOP_LEVEL_STRIP_KEYS = new Set([
@@ -506,7 +559,7 @@ export async function prepareSandbox(
 
   // Neutral directory name (zero eval/rubric/benchmark/score keywords)
   const dirName = `proj-work-${crypto.randomBytes(5).toString('hex')}`;
-  const tmpBase = await fs.realpath(os.tmpdir());
+  const tmpBase = await resolveCanonicalTmpDir();
   const sandboxDir = path.join(tmpBase, dirName);
 
   // Enforce strict out-of-repo isolation
@@ -831,7 +884,7 @@ export async function exportBaseCommitSnapshot(
   baseCommitSha: string,
 ): Promise<string> {
   const baseDir = path.join(
-    await fs.realpath(os.tmpdir()),
+    await resolveCanonicalTmpDir(),
     `base-snap-${crypto.randomBytes(5).toString('hex')}`,
   );
   await fs.mkdir(baseDir, { recursive: true });
@@ -932,7 +985,7 @@ async function recordStrippedEntries(
 export async function prepareIsolatedCliHome(
   options: PrepareIsolatedCliHomeOptions,
 ): Promise<IsolatedCliHome> {
-  const realTmp = await fs.realpath(os.tmpdir());
+  const realTmp = await resolveCanonicalTmpDir();
   // Neutral directory name (zero blinding-leak keywords)
   const homeDir = path.join(
     realTmp,
@@ -979,13 +1032,19 @@ export async function prepareIsolatedCliHome(
         copiedFiles,
       );
 
+      const trustedBlock = formatCodexTrustedProjectToml(
+        options.trustedProjectPaths ?? [],
+      );
+      const appendTrust = (baseToml: string): string =>
+        trustedBlock ? `${baseToml.trimEnd()}\n\n${trustedBlock}` : baseToml;
+
       const srcConfigPath = path.join(sourceCodexDir, 'config.toml');
       if (await pathExists(srcConfigPath)) {
         const rawToml = await fs.readFile(srcConfigPath, 'utf8');
         const sanitizedRes = sanitizeCodexConfigToml(rawToml);
         await fs.writeFile(
           path.join(homeDir, 'config.toml'),
-          sanitizedRes.sanitized,
+          appendTrust(sanitizedRes.sanitized),
           'utf8',
         );
         copiedFiles.push('config.toml');
@@ -1019,18 +1078,28 @@ export async function prepareIsolatedCliHome(
       } else {
         await fs.writeFile(
           path.join(homeDir, 'config.toml'),
-          '[memories]\ngenerate_memories = false\nuse_memories = false\n',
+          appendTrust('[memories]\ngenerate_memories = false\nuse_memories = false\n'),
           'utf8',
         );
         copiedFiles.push('config.toml');
       }
     } else {
+      const trustedBlock = formatCodexTrustedProjectToml(
+        options.trustedProjectPaths ?? [],
+      );
+      const baseToml = '[memories]\ngenerate_memories = false\nuse_memories = false\n';
       await fs.writeFile(
         path.join(homeDir, 'config.toml'),
-        '[memories]\ngenerate_memories = false\nuse_memories = false\n',
+        trustedBlock ? `${baseToml}\n${trustedBlock}` : baseToml,
         'utf8',
       );
       copiedFiles.push('config.toml');
+    }
+
+    const codexExtraArgs: string[] = [];
+    if ((options.trustedProjectPaths?.length ?? 0) > 0) {
+      // Safe because CODEX_HOME is bound to the disposable temp homeDir; never mutates host ~/.codex/config.toml
+      codexExtraArgs.push('--trust');
     }
 
     return {
@@ -1038,7 +1107,7 @@ export async function prepareIsolatedCliHome(
       homeDir,
       envOverrides: { CODEX_HOME: homeDir },
       unsetEnvKeys: ['CODEX_INSTRUCTIONS'],
-      extraArgs: [],
+      extraArgs: codexExtraArgs,
       copiedFiles,
       strippedEntries,
     };

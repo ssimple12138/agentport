@@ -15,18 +15,17 @@ hooks:
     blockExitCode: 2
     statusMessage: Checking worktree creation safety policy
 
-  - id: block-ps51-set-content
-    description: Block PowerShell Set-Content writes targeting Chinese Markdown or JSON documents.
+  - id: block-ps51-unsafe
+    description: Block Windows PowerShell 5.1 Set-Content file writes and bare &&/|| command chaining while allowing read-only diagnostic self-checks.
     event: PreToolUse
     capabilities:
       - shell.exec
     command: node
     args:
-      - -e
-      - "const fs=require('fs');const raw=fs.readFileSync(0,'utf8');if(/\\bSet-Content\\b/i.test(raw)&&/\\.md\\b|\\.json\\b/i.test(raw)){process.stderr.write('Blocked: Do not use PowerShell Set-Content on UTF-8 Markdown/JSON files. Use [IO.File]::WriteAllText with UTF8Encoding($true).\\n');process.exit(2);}"
+      - hooks/block-ps51-unsafe.cjs
     timeoutSec: 10
     async: false
     failClosed: true
     enabled: true
     blockExitCode: 2
-    statusMessage: Checking Windows UTF-8 encoding safety
+    statusMessage: Checking Windows PowerShell 5.1 safety policy

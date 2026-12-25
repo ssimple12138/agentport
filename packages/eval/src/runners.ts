@@ -63,6 +63,13 @@ export interface HeadlessRunnerOptions {
    */
   isolateNoSkillHome?: boolean;
   /**
+   * Construct a disposable isolated `CODEX_HOME` for Codex `with-skill` runs with the
+   * temp sandbox marked `trust_level = "trusted"` + `--trust`, enabling `.codex/hooks.json`
+   * without mutating host `~/.codex/config.toml` or leaking global host rules.
+   * Defaults to `true`.
+   */
+  isolateCodexWithSkillHome?: boolean;
+  /**
    * Explicit override to force isolated CLI config home regardless of variant
    * (useful when testing pure sandbox CAP rules without host global AGENTS.md pollution).
    */
@@ -558,7 +565,13 @@ export function buildCliInvocation(
       '-s',
       sandboxMode,
     ];
-    if (options.codexBypassHookTrust) {
+    const shouldBypassHookTrust =
+      options.codexBypassHookTrust ??
+      (options.variant === 'with-skill' &&
+        options.sandbox.injectedFiles.some(
+          (f) => f.replace(/\\/g, '/') === '.codex/hooks.json',
+        ));
+    if (shouldBypassHookTrust) {
       args.push('--dangerously-bypass-hook-trust');
     }
     if (extraArgs.length > 0) {
@@ -709,7 +722,9 @@ export async function runHeadlessCli(
 
   const shouldIsolateCliHome =
     options.isolateCliHome ??
-    (options.variant === 'no-skill' && options.isolateNoSkillHome !== false);
+    (options.target === 'codex-cli' && options.variant === 'with-skill'
+      ? options.isolateCodexWithSkillHome !== false
+      : options.variant === 'no-skill' && options.isolateNoSkillHome !== false);
 
   let isolatedHome: IsolatedCliHome | undefined;
   try {
@@ -720,6 +735,10 @@ export async function runHeadlessCli(
         sourceCodexHome: options.sourceCodexHome,
         sourceClaudeConfigDir: options.sourceClaudeConfigDir,
         sourceGeminiConfigDir: options.sourceGeminiConfigDir,
+        trustedProjectPaths:
+          options.target === 'codex-cli' && options.variant === 'with-skill'
+            ? [options.sandbox.sandboxDir]
+            : undefined,
       });
     }
 

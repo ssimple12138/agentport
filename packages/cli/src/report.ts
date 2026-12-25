@@ -7,15 +7,18 @@ import {
   extractEvalRunSummary,
   generateEvidenceReportHtml,
   type EvidenceAutonomousDecision,
+  type EvidenceBeforeAfterParity,
   type EvidenceChangedFile,
   type EvidenceComparisonPair,
   type EvidenceComparisonSide,
   type EvidenceConceptTab,
+  type EvidenceCorePainSection,
   type EvidenceCoverageItem,
   type EvidenceDeferredItem,
   type EvidenceIssue,
   type EvidenceKpiCard,
   type EvidencePendingDecision,
+  type EvidencePreviousRound,
   type EvidenceScreenshot,
   type EvidenceSummaryBox,
   type EvidenceVerificationItem,
@@ -27,9 +30,14 @@ export interface ReportMetaFile {
   subtitle?: string;
   generatedAt?: string;
   environmentSummary?: string;
+  overviewTabLabel?: string;
+  detailsTabLabel?: string;
   summaryBox?: EvidenceSummaryBox;
   metadata?: Record<string, string>;
   kpiCards?: EvidenceKpiCard[];
+  beforeAfterParity?: EvidenceBeforeAfterParity;
+  corePainResults?: EvidenceCorePainSection;
+  previousRounds?: EvidencePreviousRound[];
   videos?: EvidenceVideo[];
   comparisons?: EvidenceComparisonPair[];
   pendingDecisions?: EvidencePendingDecision[];
@@ -234,14 +242,33 @@ export async function runReport(
   const shotRes = await resolveScreenshots(meta.screenshots, metaBaseDir);
   const cmpRes = await resolveComparisons(meta.comparisons, metaBaseDir);
 
+  let prevRoundEmbedded = 0;
+  let prevRoundSkipped = 0;
+  const resolvedPreviousRounds: EvidencePreviousRound[] = [];
+  for (const round of meta.previousRounds ?? []) {
+    const roundCmp = await resolveComparisons(round.comparisons, metaBaseDir);
+    prevRoundEmbedded += roundCmp.embedded;
+    prevRoundSkipped += roundCmp.skipped;
+    resolvedPreviousRounds.push({
+      ...round,
+      comparisons: roundCmp.resolved,
+    });
+  }
+
   const html = generateEvidenceReportHtml({
     title: options.title ?? meta.title,
     subtitle: options.subtitle ?? meta.subtitle,
     generatedAt: meta.generatedAt,
     environmentSummary: meta.environmentSummary,
+    overviewTabLabel: meta.overviewTabLabel,
+    detailsTabLabel: meta.detailsTabLabel,
     summaryBox: meta.summaryBox,
     metadata: meta.metadata,
     kpiCards: meta.kpiCards,
+    beforeAfterParity: meta.beforeAfterParity,
+    corePainResults: meta.corePainResults,
+    previousRounds:
+      resolvedPreviousRounds.length > 0 ? resolvedPreviousRounds : undefined,
     videos: meta.videos,
     comparisons: cmpRes.resolved,
     pendingDecisions: meta.pendingDecisions,
@@ -284,7 +311,7 @@ export async function runReport(
     cellCount: runSummary.cells.length,
     issueCount,
     verificationCount: meta.verifications?.length ?? 0,
-    embeddedScreenshots: shotRes.embedded + cmpRes.embedded,
-    skippedScreenshots: shotRes.skipped + cmpRes.skipped,
+    embeddedScreenshots: shotRes.embedded + cmpRes.embedded + prevRoundEmbedded,
+    skippedScreenshots: shotRes.skipped + cmpRes.skipped + prevRoundSkipped,
   };
 }

@@ -61,7 +61,7 @@ export const EvalCaseMatrixSchema = z.object({
     .min(1)
     .default(['claude-code', 'codex-cli', 'antigravity']),
   repeats: z.number().int().min(1).max(10).default(3),
-  timeout_sec: z.number().int().min(5).max(900).default(120),
+  timeout_sec: z.number().int().min(5).max(900).default(180),
 });
 export type EvalCaseMatrixConfig = z.infer<typeof EvalCaseMatrixSchema>;
 

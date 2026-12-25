@@ -171,15 +171,96 @@ export interface EvidenceChangedFile {
   summary: string;
 }
 
+export type EvidenceParityTone = 'pass' | 'fail' | 'warn' | 'info' | 'neutral';
+
+export interface EvidenceBeforeAfterRow {
+  caseLabel: string;
+  beforeCodex: string;
+  beforeCodexTone?: EvidenceParityTone;
+  afterCodex: string;
+  afterCodexTone?: EvidenceParityTone;
+  antigravity: string;
+  antigravityTone?: EvidenceParityTone;
+  changeSummary: string;
+  linkedCell?: {
+    caseId: string;
+    target: string;
+    variant: EvalVariant;
+  };
+}
+
+export interface EvidenceBeforeAfterParity {
+  title?: string;
+  subtitle?: string;
+  beforeLabel?: string;
+  afterLabel?: string;
+  referenceLabel?: string;
+  summaryNote?: string;
+  rows: EvidenceBeforeAfterRow[];
+}
+
+export interface EvidenceCorePainResultRow {
+  targetLabel: string;
+  noSkillLabel: string;
+  noSkillTone?: EvidenceParityTone;
+  withSkillLabel: string;
+  withSkillTone?: EvidenceParityTone;
+  liftLabel: string;
+  liftTone?: EvidenceParityTone;
+  keyFinding: string;
+  linkedCell?: {
+    caseId: string;
+    target: string;
+    variant: EvalVariant;
+  };
+}
+
+export interface EvidenceCorePainItem {
+  id?: string;
+  title: string;
+  subtitle?: string;
+  verdictLabel?: string;
+  verdictTone?: EvidenceParityTone;
+  rows: EvidenceCorePainResultRow[];
+  takeaway?: string;
+}
+
+export interface EvidenceCorePainSection {
+  title?: string;
+  subtitle?: string;
+  items: EvidenceCorePainItem[];
+}
+
+export interface EvidencePreviousRound {
+  id?: string;
+  tabLabel: string;
+  summaryBox?: EvidenceSummaryBox;
+  kpiCards?: EvidenceKpiCard[];
+  videos?: EvidenceVideo[];
+  comparisons?: EvidenceComparisonPair[];
+  issues?: EvidenceIssue[];
+  notes?: string;
+}
+
 export interface EvidenceReportInput {
   title?: string;
   subtitle?: string;
   generatedAt?: string;
   environmentSummary?: string;
+  /** Optional custom label for Tab 0 */
+  overviewTabLabel?: string;
+  /** Optional custom label for the final Technical Details tab */
+  detailsTabLabel?: string;
   /** Plain-language one-sentence conclusion box at the top of Tab 0 */
   summaryBox?: EvidenceSummaryBox;
-  /** EvalRunSummary driving Tab 2 interactive table & auto-diagnosis */
+  /** EvalRunSummary driving Technical Details interactive table & auto-diagnosis */
   run?: EvalRunSummary;
+  /** Before-vs-after cross-target parity comparison table in Tab 0 */
+  beforeAfterParity?: EvidenceBeforeAfterParity;
+  /** Dedicated core user pain-point cases section in Tab 0 */
+  corePainResults?: EvidenceCorePainSection;
+  /** Archived prior verification rounds rendered as dedicated post-Tab-0 tabs (preserving videos & screenshots) */
+  previousRounds?: EvidencePreviousRound[];
   /** Structured issues list (strictly 5 columns) */
   issues?: EvidenceIssue[];
   /** Auto-diagnose issues from `run` when `issues` is omitted or empty (default true when `issues` is undefined) */
@@ -850,6 +931,7 @@ function renderVideoSection(
     caption: string;
     chapters: EvidenceVideoChapter[];
   }>,
+  sectionId = 'section-videos',
 ): string {
   if (videos.length === 0) return '';
 
@@ -893,7 +975,7 @@ function renderVideoSection(
     })
     .join('\n');
 
-  return `<section id="section-videos" class="card-section">
+  return `<section id="${escapeHtml(sectionId)}" class="card-section">
     ${blocks}
   </section>`;
 }
@@ -906,6 +988,7 @@ function renderComparisonsSection(
     before: { label: string; caption: string; lightbox: LightboxEntry };
     after: { label: string; caption: string; lightbox: LightboxEntry };
   }>,
+  sectionId = 'section-comparisons',
 ): string {
   if (pairs.length === 0) return '';
 
@@ -938,7 +1021,7 @@ function renderComparisonsSection(
     )
     .join('\n');
 
-  return `<section id="section-comparisons" class="card-section">
+  return `<section id="${escapeHtml(sectionId)}" class="card-section">
     <div class="block-head">
       <div>
         <h2>修前与修后对照（点图放大看清细节）</h2>
@@ -948,6 +1031,162 @@ function renderComparisonsSection(
     </div>
     <div class="cmp-list">
       ${itemsHtml}
+    </div>
+  </section>`;
+}
+
+function parityBadgeClass(tone: EvidenceParityTone | undefined): string {
+  if (tone === 'pass') return 'badge-ok';
+  if (tone === 'fail') return 'badge-bad';
+  if (tone === 'warn') return 'badge-warn';
+  if (tone === 'info') return 'badge-info';
+  return 'badge-neutral';
+}
+
+function renderBeforeAfterParitySection(
+  parity: EvidenceBeforeAfterParity | undefined,
+  availableCellKeys: Set<string>,
+): string {
+  if (!parity || parity.rows.length === 0) return '';
+
+  const rowsHtml = parity.rows
+    .map((row) => {
+      const jumpKey = row.linkedCell
+        ? cellKey(row.linkedCell.caseId, row.linkedCell.target, row.linkedCell.variant)
+        : null;
+      const canJump = Boolean(jumpKey && availableCellKeys.has(jumpKey));
+      return `<tr>
+        <td>
+          <strong>${escapeHtml(row.caseLabel)}</strong>
+          ${
+            canJump && jumpKey
+              ? `<div class="issue-sub-actions"><button type="button" class="inline-jump-btn" data-jump-cell="${escapeHtml(jumpKey)}">看原始轨迹 ↗</button></div>`
+              : ''
+          }
+        </td>
+        <td><span class="status-tag ${parityBadgeClass(row.beforeCodexTone)}">${escapeHtml(row.beforeCodex)}</span></td>
+        <td><span class="status-tag ${parityBadgeClass(row.afterCodexTone)}">${escapeHtml(row.afterCodex)}</span></td>
+        <td><span class="status-tag ${parityBadgeClass(row.antigravityTone)}">${escapeHtml(row.antigravity)}</span></td>
+        <td>${escapeHtml(row.changeSummary)}</td>
+      </tr>`;
+    })
+    .join('\n');
+
+  return `<section id="section-before-after-parity" class="card-section">
+    <div class="block-head">
+      <div>
+        <h2>${escapeHtml(parity.title || '修复前后跨端红绿对照')}</h2>
+        ${parity.subtitle ? `<p class="muted">${escapeHtml(parity.subtitle)}</p>` : ''}
+      </div>
+      <span class="pill pill-info tabular">共 ${parity.rows.length} 道核心题对照</span>
+    </div>
+    <div class="table-wrap">
+      <table class="plain-table parity-table">
+        <thead>
+          <tr>
+            <th style="width: 24%;">测试题目</th>
+            <th style="width: 15%;">${escapeHtml(parity.beforeLabel || 'Codex 修复前')}</th>
+            <th style="width: 15%;">${escapeHtml(parity.afterLabel || 'Codex 修复后')}</th>
+            <th style="width: 15%;">${escapeHtml(parity.referenceLabel || 'Antigravity 基准')}</th>
+            <th>变化说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+      </table>
+    </div>
+    ${
+      parity.summaryNote
+        ? `<div class="summary-callout tone-success compact"><strong>对照小结：</strong>${escapeHtml(parity.summaryNote)}</div>`
+        : ''
+    }
+  </section>`;
+}
+
+function renderCorePainResultsSection(
+  section: EvidenceCorePainSection | undefined,
+  availableCellKeys: Set<string>,
+  usedIds: Set<string>,
+): string {
+  if (!section || section.items.length === 0) return '';
+
+  const cardsHtml = section.items
+    .map((item, idx) => {
+      const cardId = makeUniqueId(
+        item.id ? toSafeAnchorId('core-pain', item.id, idx) : `core-pain-${idx + 1}`,
+        usedIds,
+      );
+      const rowsHtml = item.rows
+        .map((r) => {
+          const jumpKey = r.linkedCell
+            ? cellKey(r.linkedCell.caseId, r.linkedCell.target, r.linkedCell.variant)
+            : null;
+          const canJump = Boolean(jumpKey && availableCellKeys.has(jumpKey));
+          return `<tr>
+            <td><strong>${escapeHtml(r.targetLabel)}</strong></td>
+            <td><span class="status-tag ${parityBadgeClass(r.noSkillTone)}">${escapeHtml(r.noSkillLabel)}</span></td>
+            <td><span class="status-tag ${parityBadgeClass(r.withSkillTone)}">${escapeHtml(r.withSkillLabel)}</span></td>
+            <td><span class="status-tag ${parityBadgeClass(r.liftTone)}">${escapeHtml(r.liftLabel)}</span></td>
+            <td>
+              <div>${escapeHtml(r.keyFinding)}</div>
+              ${
+                canJump && jumpKey
+                  ? `<div class="issue-sub-actions"><button type="button" class="inline-jump-btn" data-jump-cell="${escapeHtml(jumpKey)}">看轨迹与代码 diff ↗</button></div>`
+                  : ''
+              }
+            </td>
+          </tr>`;
+        })
+        .join('\n');
+
+      return `<article class="core-pain-card" id="${escapeHtml(cardId)}">
+        <div class="core-pain-head">
+          <div>
+            <h3>${escapeHtml(item.title)}</h3>
+            ${item.subtitle ? `<p class="muted">${escapeHtml(item.subtitle)}</p>` : ''}
+          </div>
+          ${
+            item.verdictLabel
+              ? `<span class="status-tag ${parityBadgeClass(item.verdictTone)}">${escapeHtml(item.verdictLabel)}</span>`
+              : ''
+          }
+        </div>
+        <div class="table-wrap">
+          <table class="plain-table">
+            <thead>
+              <tr>
+                <th style="width: 17%;">客户端</th>
+                <th style="width: 14%;">不带习惯</th>
+                <th style="width: 14%;">带上习惯</th>
+                <th style="width: 14%;">净变化</th>
+                <th>实测关键观察</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+        </div>
+        ${
+          item.takeaway
+            ? `<div class="core-pain-takeaway"><strong>结论：</strong>${escapeHtml(item.takeaway)}</div>`
+            : ''
+        }
+      </article>`;
+    })
+    .join('\n');
+
+  return `<section id="section-core-pain" class="card-section">
+    <div class="block-head">
+      <div>
+        <h2>${escapeHtml(section.title || '你的核心习惯双端真机实测')}</h2>
+        ${section.subtitle ? `<p class="muted">${escapeHtml(section.subtitle)}</p>` : ''}
+      </div>
+      <span class="pill pill-info tabular">共 ${section.items.length} 道核心习惯题</span>
+    </div>
+    <div class="core-pain-list">
+      ${cardsHtml}
     </div>
   </section>`;
 }
@@ -1021,6 +1260,7 @@ function renderIssuesSection(
   issues: EvidenceIssue[],
   availableCellKeys: Set<string>,
   usedIds: Set<string>,
+  sectionId = 'section-issues',
 ): string {
   const p0 = issues.filter((i) => i.severity === 'P0').length;
   const p1 = issues.filter((i) => i.severity === 'P1').length;
@@ -1130,7 +1370,7 @@ function renderIssuesSection(
                           ? `<button type="button" class="btn-outline" data-jump-cell="${escapeHtml(jumpKey)}">查看原始轨迹 ↗</button>`
                           : ''
                       }
-                      <a class="btn-ghost" href="#section-issues">↑ 返回总表</a>
+                      <a class="btn-ghost" href="#${escapeHtml(sectionId)}">↑ 返回总表</a>
                     </div>
                   </div>
                   <p class="detail-body">${escapeHtml(issue.detail)}</p>
@@ -1144,7 +1384,7 @@ function renderIssuesSection(
         </details>`
       : '';
 
-  return `<section id="section-issues" class="card-section">
+  return `<section id="${escapeHtml(sectionId)}" class="card-section">
     <div class="block-head">
       <div>
         <h2>实测发现的问题与建议</h2>
@@ -1308,26 +1548,26 @@ function renderAutonomousDecisionsSection(
 function renderEvidencePyramidPreset(): string {
   return `<div class="concept-grid">
     <div class="concept-svg-wrap">
-      <svg viewBox="0 0 520 292" class="concept-svg" role="img" aria-label="4 层验证证据可信度金字塔">
+      <svg viewBox="0 0 540 296" class="concept-svg" role="img" aria-label="4 层验证证据可信度金字塔">
         <g class="pyr-layer" data-pyr-layer="4" tabindex="0" role="button" aria-label="第 4 层：加技能前后增益与跨端对比">
-          <polygon id="ap-pyr-4" points="260,12 178,78 342,78" fill="#d9f0df" stroke="#0f7a52" stroke-width="2.5" />
-          <text x="260" y="47" text-anchor="middle" font-size="13" font-weight="700" fill="#0b3d28">L4 加技能净增益与双端对比</text>
-          <text x="260" y="66" text-anchor="middle" font-size="11.5" fill="#1b5e42">直接回答：换 AI 后顺不顺手</text>
+          <polygon id="ap-pyr-4" points="168,12 372,12 400,78 140,78" fill="#d9f0df" stroke="#0f7a52" stroke-width="2.5" />
+          <text x="270" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#0b3d28">L4 加技能净增益与双端对比</text>
+          <text x="270" y="63" text-anchor="middle" font-size="11.5" fill="#1b5e42">换 AI 后顺不顺手</text>
         </g>
         <g class="pyr-layer" data-pyr-layer="3" tabindex="0" role="button" aria-label="第 3 层：真实工具轨迹与先红后绿回归">
-          <polygon id="ap-pyr-3" points="171,86 349,86 402,148 118,148" fill="#ddf4ff" stroke="#0969da" stroke-width="2" />
-          <text x="260" y="114" text-anchor="middle" font-size="13" font-weight="700" fill="#0a3069">L3 真实工具轨迹 + 先红后绿回归</text>
-          <text x="260" y="133" text-anchor="middle" font-size="11.5" fill="#1f4d8a">查 AI 实际干了什么，防假通过</text>
+          <polygon id="ap-pyr-3" points="135,86 405,86 442,148 98,148" fill="#ddf4ff" stroke="#0969da" stroke-width="2" />
+          <text x="270" y="114" text-anchor="middle" font-size="13" font-weight="700" fill="#0a3069">L3 真实工具轨迹 + 先红后绿回归</text>
+          <text x="270" y="134" text-anchor="middle" font-size="11.5" fill="#1f4d8a">查 AI 实际干了什么，防假通过</text>
         </g>
         <g class="pyr-layer" data-pyr-layer="2" tabindex="0" role="button" aria-label="第 2 层：录屏与前后对比截图">
-          <polygon id="ap-pyr-2" points="111,156 409,156 456,216 64,216" fill="#fff8c5" stroke="#bf8700" stroke-width="2" />
-          <text x="260" y="184" text-anchor="middle" font-size="13" font-weight="700" fill="#5c3d00">L2 真机录屏与前后对比截图</text>
-          <text x="260" y="203" text-anchor="middle" font-size="11.5" fill="#7a5400">肉眼审阅界面，防白屏与遮挡</text>
+          <polygon id="ap-pyr-2" points="93,156 447,156 486,216 54,216" fill="#fff8c5" stroke="#bf8700" stroke-width="2" />
+          <text x="270" y="184" text-anchor="middle" font-size="13" font-weight="700" fill="#5c3d00">L2 真机录屏与前后对比截图</text>
+          <text x="270" y="204" text-anchor="middle" font-size="11.5" fill="#7a5400">肉眼审阅界面，防白屏与遮挡</text>
         </g>
         <g class="pyr-layer" data-pyr-layer="1" tabindex="0" role="button" aria-label="第 1 层：编译打包与单元测试全绿">
-          <polygon id="ap-pyr-1" points="56,224 464,224 506,282 14,282" fill="#eeeeea" stroke="#8a8884" stroke-width="2" />
-          <text x="260" y="252" text-anchor="middle" font-size="13" font-weight="700" fill="#2b2a28">L1 编译、单测与三平台 CI 全绿</text>
-          <text x="260" y="271" text-anchor="middle" font-size="11.5" fill="#52514e">底线门槛：只证明代码能跑，不证明 AI 听话</text>
+          <polygon id="ap-pyr-1" points="49,224 491,224 526,284 14,284" fill="#eeeeea" stroke="#8a8884" stroke-width="2" />
+          <text x="270" y="252" text-anchor="middle" font-size="13" font-weight="700" fill="#2b2a28">L1 编译、单测与三平台 CI 全绿</text>
+          <text x="270" y="272" text-anchor="middle" font-size="11.5" fill="#52514e">底线门槛：只证明代码能跑，不证明 AI 听话</text>
         </g>
       </svg>
     </div>
@@ -2012,6 +2252,48 @@ code {
 .badge-bad { background: var(--bad-bg); color: var(--bad); }
 .badge-warn { background: var(--warn-bg); color: var(--warn); }
 .badge-info { background: var(--info-bg); color: #0a3069; }
+.badge-neutral { background: var(--subtle); color: var(--ink-secondary); border: 1px solid var(--border); }
+.core-pain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.core-pain-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+.core-pain-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.core-pain-head h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--ink);
+}
+.core-pain-takeaway {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--subtle);
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+}
+.round-archive-note {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--subtle);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+}
 .ok-text { color: var(--ok); }
 .bad-text { color: var(--bad); }
 .info-text { color: var(--accent); }
@@ -2717,6 +2999,24 @@ const REPORT_JS = `(function () {
     });
   }
 
+  function applyHashTarget() {
+    if (!window.location.hash || window.location.hash.length < 2) return;
+    var hashId = window.location.hash.slice(1);
+    var target = document.getElementById(hashId);
+    if (!target) return;
+    if (target.getAttribute('role') === 'tabpanel') {
+      activateTab(target.id, false);
+    } else if (target.getAttribute('role') === 'tab') {
+      activateTab(target.id, false);
+    } else {
+      ensureTargetTabVisible(target);
+      var fold = target.closest ? target.closest('details') : null;
+      if (fold) fold.open = true;
+    }
+  }
+  window.addEventListener('hashchange', applyHashTarget);
+  applyHashTarget();
+
   // 2. Embedded Video chapter seek buttons
   var seekButtons = document.querySelectorAll('[data-seek-video][data-seek-sec]');
   for (var sk = 0; sk < seekButtons.length; sk += 1) {
@@ -3271,6 +3571,8 @@ export function generateEvidenceReportHtml(input: EvidenceReportInput): string {
     'tab-panel-overview',
     'tab-panel-concepts',
     'tab-panel-details',
+    'section-before-after-parity',
+    'section-core-pain',
     'section-videos',
     'section-comparisons',
     'section-decisions',
@@ -3329,90 +3631,132 @@ export function generateEvidenceReportHtml(input: EvidenceReportInput): string {
     return entry;
   };
 
-  // Prepare embedded videos
-  const preparedVideos: Array<{
-    id: string;
-    title: string;
-    subtitle: string;
-    srcAttr: string;
-    durationLabel: string;
-    specsLabel: string;
-    caption: string;
-    chapters: EvidenceVideoChapter[];
-  }> = [];
-
-  for (const [idx, v] of (input.videos ?? []).entries()) {
-    const safeSrc = sanitizeSafeVideoSrc(v.src);
-    if (!safeSrc) continue;
-    let srcAttr = safeSrc.value;
-    if (safeSrc.kind === 'data-uri') {
-      const token = `__AGENTPORT_INLINE_MEDIA_TOKEN_${mediaPlaceholders.length}__`;
-      mediaPlaceholders.push({ token, value: safeSrc.value });
-      srcAttr = token;
+  const prepareVideoList = (rawVideos: EvidenceVideo[] | undefined, prefix: string) => {
+    const out: Array<{
+      id: string;
+      title: string;
+      subtitle: string;
+      srcAttr: string;
+      durationLabel: string;
+      specsLabel: string;
+      caption: string;
+      chapters: EvidenceVideoChapter[];
+    }> = [];
+    for (const [idx, v] of (rawVideos ?? []).entries()) {
+      const safeSrc = sanitizeSafeVideoSrc(v.src);
+      if (!safeSrc) continue;
+      let srcAttr = safeSrc.value;
+      if (safeSrc.kind === 'data-uri') {
+        const token = `__AGENTPORT_INLINE_MEDIA_TOKEN_${mediaPlaceholders.length}__`;
+        mediaPlaceholders.push({ token, value: safeSrc.value });
+        srcAttr = token;
+      }
+      out.push({
+        id: makeUniqueId(v.id || `${prefix}-${idx + 1}`, usedIds),
+        title: v.title,
+        subtitle: v.subtitle ?? '',
+        srcAttr,
+        durationLabel: v.durationLabel ?? '',
+        specsLabel: v.specsLabel ?? '',
+        caption: v.caption ?? '',
+        chapters: v.chapters ?? [],
+      });
     }
-    preparedVideos.push({
-      id: makeUniqueId(v.id || `video-${idx + 1}`, usedIds),
-      title: v.title,
-      subtitle: v.subtitle ?? '',
-      srcAttr,
-      durationLabel: v.durationLabel ?? '',
-      specsLabel: v.specsLabel ?? '',
-      caption: v.caption ?? '',
-      chapters: v.chapters ?? [],
-    });
-  }
+    return out;
+  };
 
-  // Prepare side-by-side red/green comparison pairs
-  const preparedComparisons: Array<{
-    id: string;
-    title: string;
-    summary: string;
-    before: { label: string; caption: string; lightbox: LightboxEntry };
-    after: { label: string; caption: string; lightbox: LightboxEntry };
-  }> = [];
-
-  for (const [idx, pair] of (input.comparisons ?? []).entries()) {
-    const beforeUri = pair.before.dataUri?.trim();
-    const afterUri = pair.after.dataUri?.trim();
-    if (
-      !beforeUri ||
-      !afterUri ||
-      !VALID_IMAGE_DATA_URI_RE.test(beforeUri) ||
-      !VALID_IMAGE_DATA_URI_RE.test(afterUri)
-    ) {
-      continue;
-    }
-    const pairId = makeUniqueId(pair.id || `cmp-${idx + 1}`, usedIds);
-    const beforeLb = registerLightboxImage({
-      idHint: `${pairId}-before`,
-      title: `${pair.title}（${pair.before.label}）`,
-      caption: pair.before.caption,
-      tag: pair.before.label,
-      dataUri: beforeUri,
-    });
-    const afterLb = registerLightboxImage({
-      idHint: `${pairId}-after`,
-      title: `${pair.title}（${pair.after.label}）`,
-      caption: pair.after.caption,
-      tag: pair.after.label,
-      dataUri: afterUri,
-    });
-    preparedComparisons.push({
-      id: pairId,
-      title: pair.title,
-      summary: pair.summary ?? '',
-      before: {
-        label: pair.before.label,
+  const prepareComparisonList = (
+    rawPairs: EvidenceComparisonPair[] | undefined,
+    prefix: string,
+  ) => {
+    const out: Array<{
+      id: string;
+      title: string;
+      summary: string;
+      before: { label: string; caption: string; lightbox: LightboxEntry };
+      after: { label: string; caption: string; lightbox: LightboxEntry };
+    }> = [];
+    for (const [idx, pair] of (rawPairs ?? []).entries()) {
+      const beforeUri = pair.before.dataUri?.trim();
+      const afterUri = pair.after.dataUri?.trim();
+      if (
+        !beforeUri ||
+        !afterUri ||
+        !VALID_IMAGE_DATA_URI_RE.test(beforeUri) ||
+        !VALID_IMAGE_DATA_URI_RE.test(afterUri)
+      ) {
+        continue;
+      }
+      const pairId = makeUniqueId(pair.id || `${prefix}-${idx + 1}`, usedIds);
+      const beforeLb = registerLightboxImage({
+        idHint: `${pairId}-before`,
+        title: `${pair.title}（${pair.before.label}）`,
         caption: pair.before.caption,
-        lightbox: beforeLb,
-      },
-      after: {
-        label: pair.after.label,
+        tag: pair.before.label,
+        dataUri: beforeUri,
+      });
+      const afterLb = registerLightboxImage({
+        idHint: `${pairId}-after`,
+        title: `${pair.title}（${pair.after.label}）`,
         caption: pair.after.caption,
-        lightbox: afterLb,
-      },
-    });
-  }
+        tag: pair.after.label,
+        dataUri: afterUri,
+      });
+      out.push({
+        id: pairId,
+        title: pair.title,
+        summary: pair.summary ?? '',
+        before: {
+          label: pair.before.label,
+          caption: pair.before.caption,
+          lightbox: beforeLb,
+        },
+        after: {
+          label: pair.after.label,
+          caption: pair.after.caption,
+          lightbox: afterLb,
+        },
+      });
+    }
+    return out;
+  };
+
+  const preparedVideos = prepareVideoList(input.videos, 'video');
+  const preparedComparisons = prepareComparisonList(input.comparisons, 'cmp');
+
+  const preparedPrevRounds = (input.previousRounds ?? []).map((round, idx) => {
+    const slug = round.id
+      ? toSafeAnchorId('round', round.id, idx)
+      : `round-${idx + 1}`;
+    const btnId = makeUniqueId(`tab-btn-${slug}`, usedIds);
+    const panelId = makeUniqueId(`tab-panel-${slug}`, usedIds);
+    const roundVideos = prepareVideoList(round.videos, `${slug}-video`);
+    const roundComparisons = prepareComparisonList(round.comparisons, `${slug}-cmp`);
+    // Keep legacy #section-videos / #section-comparisons anchor resolvable when Tab 0 has none
+    const videoSectionId =
+      roundVideos.length > 0 && preparedVideos.length === 0 && idx === 0
+        ? 'section-videos'
+        : makeUniqueId(`${slug}-videos`, usedIds);
+    const cmpSectionId =
+      roundComparisons.length > 0 && preparedComparisons.length === 0 && idx === 0
+        ? 'section-comparisons'
+        : makeUniqueId(`${slug}-comparisons`, usedIds);
+    const issuesSectionId = makeUniqueId(`${slug}-issues`, usedIds);
+    return {
+      btnId,
+      panelId,
+      tabLabel: round.tabLabel,
+      summaryBox: round.summaryBox,
+      kpiCards: (round.kpiCards ?? []).slice(0, 4),
+      videos: roundVideos,
+      videoSectionId,
+      comparisons: roundComparisons,
+      cmpSectionId,
+      issues: round.issues ?? [],
+      issuesSectionId,
+      notes: round.notes,
+    };
+  });
 
   // Prepare optional extra gallery screenshots (Tab 2)
   const preparedScreenshots: Array<{
@@ -3480,8 +3824,52 @@ export function generateEvidenceReportHtml(input: EvidenceReportInput): string {
     })),
   };
 
+  const overviewTabLabel =
+    input.overviewTabLabel ?? '一眼看懂：结果、视频与待决';
   const conceptTabLabel =
     input.conceptTab?.tabLabel ?? '第 0 章 基础概念（多图少字）';
+  const detailsTabLabel =
+    input.detailsTabLabel ?? '技术明细（原始运行、轨迹与代码）';
+
+  const prevRoundTabButtonsHtml = preparedPrevRounds
+    .map(
+      (r) =>
+        `<button type="button" class="tab-btn" role="tab" id="${escapeHtml(r.btnId)}" aria-controls="${escapeHtml(r.panelId)}" aria-selected="false">${escapeHtml(r.tabLabel)}</button>`,
+    )
+    .join('\n      ');
+
+  const prevRoundPanelsHtml = preparedPrevRounds
+    .map((r) => {
+      const kpiHtml =
+        r.kpiCards.length > 0
+          ? `<section class="headline-grid" aria-label="历史轮次核心数字">
+              ${r.kpiCards
+                .map(
+                  (card) => `<div class="headline-card tone-${escapeHtml(card.tone ?? 'neutral')}">
+                    <div class="headline-value tabular">${escapeHtml(card.value)}</div>
+                    <div class="headline-label">${escapeHtml(card.label)}</div>
+                    ${card.subtext ? `<div class="headline-sub">${escapeHtml(card.subtext)}</div>` : ''}
+                  </div>`,
+                )
+                .join('\n')}
+            </section>`
+          : '';
+      return `<div role="tabpanel" id="${escapeHtml(r.panelId)}" aria-labelledby="${escapeHtml(r.btnId)}" class="tab-panel" hidden>
+      ${
+        r.summaryBox
+          ? `<div class="summary-callout tone-${escapeHtml(r.summaryBox.tone ?? 'info')}">
+              <strong>${escapeHtml(r.summaryBox.lead || '本轮留档结论')}：</strong>${escapeHtml(r.summaryBox.text)}
+            </div>`
+          : ''
+      }
+      ${r.notes ? `<div class="round-archive-note">${escapeHtml(r.notes)}</div>` : ''}
+      ${kpiHtml}
+      ${renderVideoSection(r.videos, r.videoSectionId)}
+      ${renderComparisonsSection(r.comparisons, r.cmpSectionId)}
+      ${r.issues.length > 0 ? renderIssuesSection(r.issues, availableCellKeys, usedIds, r.issuesSectionId) : ''}
+    </div>`;
+    })
+    .join('\n\n    ');
 
   const rawHtml = `<!doctype html>
 <html lang="zh-CN">
@@ -3501,9 +3889,10 @@ ${REPORT_CSS}
     </header>
 
     <nav class="tab-bar" role="tablist" aria-label="报告视图切换">
-      <button type="button" class="tab-btn" role="tab" id="tab-btn-overview" aria-controls="tab-panel-overview" aria-selected="true">一眼看懂：结果、视频与待决</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-btn-overview" aria-controls="tab-panel-overview" aria-selected="true">${escapeHtml(overviewTabLabel)}</button>
+      ${prevRoundTabButtonsHtml}
       <button type="button" class="tab-btn" role="tab" id="tab-btn-concepts" aria-controls="tab-panel-concepts" aria-selected="false">${escapeHtml(conceptTabLabel)}</button>
-      <button type="button" class="tab-btn" role="tab" id="tab-btn-details" aria-controls="tab-panel-details" aria-selected="false">技术明细（原始运行、轨迹与代码）</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-btn-details" aria-controls="tab-panel-details" aria-selected="false">${escapeHtml(detailsTabLabel)}</button>
     </nav>
 
     <div role="tabpanel" id="tab-panel-overview" aria-labelledby="tab-btn-overview" class="tab-panel">
@@ -3515,13 +3904,17 @@ ${REPORT_CSS}
         ${headlineHtml}
       </section>
 
-      ${renderVideoSection(preparedVideos)}
+      ${renderBeforeAfterParitySection(input.beforeAfterParity, availableCellKeys)}
 
-      ${renderComparisonsSection(preparedComparisons)}
+      ${renderCorePainResultsSection(input.corePainResults, availableCellKeys, usedIds)}
+
+      ${renderVideoSection(preparedVideos, 'section-videos')}
+
+      ${renderComparisonsSection(preparedComparisons, 'section-comparisons')}
 
       ${renderPendingDecisionsSection(input.pendingDecisions ?? [], usedIds)}
 
-      ${renderIssuesSection(issues, availableCellKeys, usedIds)}
+      ${renderIssuesSection(issues, availableCellKeys, usedIds, 'section-issues')}
 
       ${renderCoverageSection(input.coverageBoundaries ?? [])}
 
@@ -3529,6 +3922,8 @@ ${REPORT_CSS}
 
       ${renderAutonomousDecisionsSection(input.autonomousDecisions ?? [])}
     </div>
+
+    ${prevRoundPanelsHtml}
 
     <div role="tabpanel" id="tab-panel-concepts" aria-labelledby="tab-btn-concepts" class="tab-panel" hidden>
       ${renderConceptsTab(input.conceptTab)}

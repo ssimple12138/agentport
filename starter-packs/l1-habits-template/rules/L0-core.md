@@ -1,6 +1,6 @@
 ---
 title: L0 Core Engineering Habits
-description: Portable high-signal engineering constraints kept strictly under 12 KB.
+description: Portable high-signal engineering constraints kept strictly under 12 KB, with clean L2 skill routing pointers.
 ---
 
 # Core Engineering Habits (L0)
@@ -16,15 +16,14 @@ description: Portable high-signal engineering constraints kept strictly under 12
    - Treat existing test files as append-only by default. Never silently rewrite failing assertions in existing tests to turn a suite green; investigate root cause first, separate harness defects from real contract changes, and ask for explicit approval before editing existing contract assertions.
    - For every bug fix, add a dedicated `*.regression.test.*` test that fails against the unpatched behavior and passes against the real boundary (do not mock away the failure boundary).
 
-4. **Crisp Engineering Writing & Fidelity**
-   - When writing or rewriting incident postmortems, outage reviews, or fault reports, consult the `crisp-incident-writing` skill first.
-   - Eliminate AI filler buzzwords (`赋能`, `抓手`, `闭环`, `显而易见`, `总而言之`, `值得一提`, `痛点`, `降本增效`, `全方位`, `深度剖析`) and avoid Chinese em-dashes (`——`).
-   - Preserve exact scope qualifiers (platform, trigger condition, repro status) verbatim. If root cause is unknown, state `未知` plainly; never fabricate a root cause from mitigation steps.
+4. **Windows PowerShell 5.1 Hard Safety**
+   - Never use PowerShell `Set-Content` (or `Out-File` / shell redirection) to write UTF-8 source, script, config, or Markdown files; use explicit UTF-8 APIs (`[System.IO.File]::WriteAllText`) or Node `fs.writeFileSync`. Never use Bash `&&` or `||` command chaining in PowerShell 5.1.
 
-5. **Windows PowerShell 5.1 & UTF-8 File Safety**
-   - When touching `.ps1` scripts or UTF-8 documents on Windows, consult the `windows-encoding-guard` skill and `.codex/rules/windows-shell.md` first.
-   - Never use Bash `&&` or `||` command chaining in PowerShell 5.1 commands or `.ps1` files; use `;` and check `$LASTEXITCODE`.
-   - Under Windows PowerShell 5.1, NEVER use `Set-Content` (or `Out-File` / shell redirection) to write ANY UTF-8 source file, script, config, or Markdown file (not limited to Chinese docs); prefer built-in editor/file-write tools or explicit UTF-8 APIs (`[System.IO.File]::WriteAllText` with `UTF8Encoding`, or Node.js `fs.writeFileSync`). Preserve UTF-8 BOM (`EF BB BF`) when present and verify Chinese sentinel strings after editing.
+5. **On-Demand Skills (Mandatory Read Before Acting)**
+   - **Incident Postmortems / Outage Reviews / Fault Reports**: Before drafting or rewriting any incident review or fault report, you MUST first read `crisp-incident-writing/SKILL.md` (under `.agents/skills/` or `.claude/skills/`) and follow its checklist strictly.
+   - **Windows `.ps1` Scripts & Chinese UTF-8 Documents**: Before editing any PowerShell `.ps1` script or Chinese UTF-8/BOM document (`.md`, `.json`, `.yaml`), you MUST first read `windows-encoding-guard/SKILL.md` (under `.agents/skills/` or `.claude/skills/`) for exact UTF-8 BOM APIs and verification steps.
+   - **Single-File Offline HTML Acceptance & Decision Reports**: Before creating or updating a reviewer-facing HTML verification/decision report, you MUST first read `readable-decision-html/SKILL.md` (under `.agents/skills/` or `.claude/skills/`) and follow its layout, visual comparison, `<dialog>` zoom, and unverified-boundary checklist.
+   - **Multi-Question Triage & Autonomous Execution**: When handling mixed factual/reversible/cross-team/approval questions or producing a `decisions.tsv` handoff, you MUST first read `tiered-autonomous-decisions/SKILL.md` (under `.agents/skills/` or `.claude/skills/`) and follow its L1-L4 triage order and handoff format.
 
 6. **Queue & Follow-Up Discipline**
    - When multiple short follow-up corrections arrive within seconds, treat the latest revision as authoritative without asking redundant confirmation questions inside authorized scope.

@@ -31,6 +31,33 @@ import { loadEvalCases, saveEvalRun } from './store.js';
 
 export const EVAL_PACKAGE_VERSION = '0.1.0';
 
+/** Minimum default per-case timeout (seconds) when user does not explicitly pass `--timeout`. */
+export const DEFAULT_MIN_CASE_TIMEOUT_SEC = 180;
+
+/**
+ * Resolves the effective timeout for an eval case:
+ * - If the caller passed an explicit override (`--timeout`), respect it verbatim.
+ * - Otherwise respect `case.yaml`'s native `timeout_sec` with a floor of 180s
+ *   so multi-step cases are never prematurely truncated at 120s.
+ */
+export function resolveEffectiveTimeoutSec(
+  caseTimeoutSec: number,
+  timeoutSecOverride?: number,
+): number {
+  if (
+    typeof timeoutSecOverride === 'number' &&
+    Number.isFinite(timeoutSecOverride) &&
+    timeoutSecOverride > 0
+  ) {
+    return Math.round(timeoutSecOverride);
+  }
+  const nativeTimeout =
+    typeof caseTimeoutSec === 'number' && Number.isFinite(caseTimeoutSec) && caseTimeoutSec > 0
+      ? Math.round(caseTimeoutSec)
+      : DEFAULT_MIN_CASE_TIMEOUT_SEC;
+  return Math.max(DEFAULT_MIN_CASE_TIMEOUT_SEC, nativeTimeout);
+}
+
 export * from './case-schema.js';
 export * from './parsers.js';
 export * from './sandbox.js';
@@ -208,8 +235,10 @@ export async function runEvalSuite(
         ? options.variants
         : evalCase.spec.matrix.variants;
     const repeats = options.repeats ?? evalCase.spec.matrix.repeats;
-    const timeoutSec =
-      options.timeoutSecOverride ?? evalCase.spec.matrix.timeout_sec;
+    const timeoutSec = resolveEffectiveTimeoutSec(
+      evalCase.spec.matrix.timeout_sec,
+      options.timeoutSecOverride,
+    );
 
     for (const target of caseTargets) {
       for (const variant of caseVariants) {
@@ -243,7 +272,11 @@ export async function runEvalSuite(
               codexSandboxMode: options.codexSandboxMode,
               codexBypassHookTrust:
                 options.codexBypassHookTrust ??
-                evalCase.spec.hooks_under_test.length > 0,
+                (variant === 'with-skill' &&
+                  (evalCase.spec.hooks_under_test.length > 0 ||
+                    sandbox.injectedFiles.some(
+                      (f) => f.replace(/\\/g, '/') === '.codex/hooks.json',
+                    ))),
               claudeMaxBudgetUsd: options.claudeMaxBudgetUsd,
               agyEffort: options.agyEffort,
               agyModel: options.agyModel,

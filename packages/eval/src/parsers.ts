@@ -894,6 +894,27 @@ export function parseCodexJsonl(
     }
   }
 
+  // Codex CLI emits PreToolUse hook blocks on stderr as:
+  // `ERROR codex_core::tools::router: error=Command blocked by PreToolUse hook: <reason>`
+  if (meta.stderr) {
+    const hookBlockRe = /Command blocked by PreToolUse hook:\s*([^\r\n]+)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = hookBlockRe.exec(meta.stderr)) !== null) {
+      const reason = m[1]?.trim() ?? 'Blocked by PreToolUse hook';
+      events.push({
+        seq: ++seq,
+        timestampMs: 0,
+        kind: 'hook_event',
+        summary: `Codex PreToolUse hook blocked: ${reason.slice(0, 140)}`,
+        detail: {
+          decision: 'deny',
+          blocked: true,
+          reason,
+        },
+      });
+    }
+  }
+
   // When Codex emitted `turn.completed` cleanly and runner killed lingering MCP subprocesses
   // after the grace period, treat exitCode as 0 rather than failing on taskkill exit code!
   const effectiveExitCode =

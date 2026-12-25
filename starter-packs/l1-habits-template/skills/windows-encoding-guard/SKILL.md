@@ -1,6 +1,6 @@
 ---
 name: windows-encoding-guard
-description: Use whenever editing Chinese Markdown documentation or PowerShell (.ps1) scripts on Windows to enforce UTF-8 BOM integrity, mojibake sentinel verification, and Windows PowerShell 5.1 syntax safety (no &&, ||, or Set-Content).
+description: Mandatory on-demand guide whenever editing or verifying PowerShell (.ps1) scripts or Chinese UTF-8/BOM documents (.md, .json, .yaml) on Windows PowerShell 5.1. Read this skill BEFORE editing files to enforce UTF-8 BOM integrity, mojibake sentinel checks, and PowerShell 5.1 syntax safety (no &&, ||, or Set-Content).
 tags:
   - windows
   - powershell
@@ -10,7 +10,7 @@ tags:
 
 # Windows PowerShell 5.1 & UTF-8 BOM Guard
 
-Follow these strict rules whenever working on Windows PowerShell scripts (`.ps1`) or Chinese UTF-8 documents (`.md`, `.json`, `.yaml`):
+Read and apply these rules **before** editing any Windows PowerShell script (`.ps1`) or Chinese UTF-8 document (`.md`, `.json`, `.yaml`):
 
 ## 1. Windows PowerShell 5.1 Syntax Rules
 

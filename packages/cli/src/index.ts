@@ -345,7 +345,19 @@ export function createProgram(): Command {
       '-t, --targets <list>',
       'Comma-separated targets: claude,codex,gemini,antigravity',
     )
+    .option(
+      '--variants <list>',
+      'Comma-separated variants: no-skill,with-skill',
+    )
     .option('--repeats <n>', 'Number of repeats per cell')
+    .option(
+      '--timeout <sec>',
+      'Override per-case timeout in seconds (defaults to each case.yaml timeout_sec, min 180s)',
+    )
+    .option(
+      '--effort <level>',
+      'Reasoning effort for Codex/Antigravity (low | medium | high)',
+    )
     .option('--runs-dir <dir>', 'Directory to persist sanitized JSON eval run reports')
     .option('--dry-run-mock', 'Run synthetic dry-run mock without invoking external AI CLIs')
     .option(
@@ -360,7 +372,10 @@ export function createProgram(): Command {
         caseIds?: string;
         profile?: string;
         targets?: string;
+        variants?: string;
         repeats?: string;
+        timeout?: string;
+        effort?: string;
         runsDir?: string;
         dryRunMock?: boolean;
         exportPromptfoo?: string;
@@ -373,6 +388,15 @@ export function createProgram(): Command {
           ? path.resolve(opts.profile)
           : resolveDefaultProfileDir();
         const targets = opts.targets ? parseTargetList(opts.targets) : undefined;
+        const variants = opts.variants
+          ? opts.variants
+              .split(',')
+              .map((s) => s.trim())
+              .filter(
+                (v): v is 'no-skill' | 'with-skill' =>
+                  v === 'no-skill' || v === 'with-skill',
+              )
+          : undefined;
         const caseIds = opts.caseIds
           ? opts.caseIds
               .split(',')
@@ -414,6 +438,14 @@ export function createProgram(): Command {
         const repeats = opts.repeats
           ? Number.parseInt(opts.repeats, 10)
           : undefined;
+        const timeoutOverride = opts.timeout
+          ? Number.parseInt(opts.timeout, 10)
+          : undefined;
+        const effortRaw = opts.effort?.toLowerCase();
+        const effort =
+          effortRaw === 'low' || effortRaw === 'medium' || effortRaw === 'high'
+            ? effortRaw
+            : undefined;
 
         const summary = await runEvalSuite({
           benchmarkDir,
@@ -421,7 +453,16 @@ export function createProgram(): Command {
           caseIds,
           tier,
           targets,
+          variants: variants && variants.length > 0 ? variants : undefined,
           repeats: Number.isFinite(repeats) ? repeats : undefined,
+          timeoutSecOverride:
+            timeoutOverride !== undefined &&
+            Number.isFinite(timeoutOverride) &&
+            timeoutOverride > 0
+              ? timeoutOverride
+              : undefined,
+          codexEffort: effort,
+          agyEffort: effort,
           runsDir: opts.runsDir
             ? path.resolve(opts.runsDir)
             : opts.dryRunMock
