@@ -42,7 +42,7 @@ const DEFAULT_PRICING_PER_MILLION: Record<
   antigravity: { input: 1.25, cachedInput: 0.31, output: 10.0 },
 };
 
-const SKILL_MD_PATH_REGEX = /(?:^|[\s"'`(=;,\\/:])([a-z0-9][a-z0-9-_]*)[\\/]SKILL\.md(?=$|[\s"'`),;])/gi;
+const SKILL_MD_PATH_REGEX = /(?:^|[\s"'`(=;,\\/:])([a-z0-9][a-z0-9-_]*)[\\/]+SKILL\.md(?=$|[\s"'`),;])/gi;
 
 const DIRECTORY_SCAN_TOOLS = new Set([
   'glob',
@@ -774,14 +774,33 @@ export function parseCodexJsonl(
           });
         }
 
-        if (type === 'item.completed' && mappedStatus === 'completed' && exitCode === 0) {
-          const detected = detectExplicitSkillRead({
-            toolName: 'command_execution',
-            command: cmd,
-            exitCode,
-            status: mappedStatus,
-          });
-          skillActivations.push(...detected);
+        if (type === 'item.completed') {
+          if (mappedStatus === 'completed' && exitCode === 0) {
+            const detected = detectExplicitSkillRead({
+              toolName: 'command_execution',
+              command: cmd,
+              exitCode,
+              status: mappedStatus,
+            });
+            skillActivations.push(...detected);
+          } else if (aggOut && mappedStatus === 'failed') {
+            // Compound shell commands like `Get-Content .agents/skills/foo/SKILL.md; rg --files`
+            // may exit non-zero on a later unrelated command after successfully printing SKILL.md.
+            // Credit skill activation ONLY when the command explicitly read `<skill>/SKILL.md` AND
+            // stdout actually contains that skill's YAML frontmatter `name: <skill>`.
+            const candidates = detectExplicitSkillRead({
+              toolName: 'command_execution',
+              command: cmd,
+              exitCode: 0,
+              status: 'completed',
+            });
+            for (const cand of candidates) {
+              const escaped = cand.skillName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              if (new RegExp(`^name:\\s*['"]?${escaped}['"]?\\s*$`, 'im').test(aggOut)) {
+                skillActivations.push(cand);
+              }
+            }
+          }
         }
         continue;
       }

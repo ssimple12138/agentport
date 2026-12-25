@@ -218,9 +218,12 @@ const PII_AND_INFRA_RULES: Array<{
   {
     ruleId: 'pii-windows-home-path',
     category: 'pii-or-path',
-    regex: /[A-Za-z]:[\\/]Users[\\/]([A-Za-z0-9._-]+)/g,
+    regex: /[A-Za-z]:(?:\\+|\/)Users(?:\\+|\/)([A-Za-z0-9._-]+)/g,
     message: 'Personal Windows home directory path detected.',
-    filter: (m) => !/[\\/](?:<USER>|YOUR_USER|user|username|example|runner|ci)$/i.test(m),
+    filter: (m) =>
+      !/^(?:.*(?:\\+|\/))?(?:<USER>|YOUR_USER|user|username|example|runner|ci)$/i.test(
+        m,
+      ),
   },
   {
     ruleId: 'pii-posix-home-path',
@@ -592,6 +595,13 @@ function scanTextPayload(
         tokMatch.index,
       );
       if (prefix2 === '${' || prefix2 === '{{') continue;
+      // Skip inline image data URI base64 payloads (e.g. data:image/svg+xml;base64,...);
+      // Step 6 still decodes and scans base64 payloads for any embedded secrets or PII.
+      const prefix64 = lineText.slice(
+        Math.max(0, tokMatch.index - 64),
+        tokMatch.index,
+      );
+      if (/data:image\/[a-z0-9.+-]+;base64,$/i.test(prefix64)) continue;
       // Strip common surrounding key= prefix if present (inspect RHS)
       const eqPos = token.indexOf('=');
       if (
@@ -979,10 +989,30 @@ export function redactOutbound(
     }
   };
 
-  // 1. Scrub explicit homeDir if provided
+  // 1. Scrub explicit homeDir if provided (including JSON/PowerShell escaped backslashes)
   if (options.homeDir) {
-    replaceAllLiteral(options.homeDir, '<HOME>', 'home-dir');
-    replaceAllLiteral(options.homeDir.replace(/\\/g, '/'), '<HOME>', 'home-dir');
+    const rawHome = options.homeDir;
+    const homeVariants = [
+      rawHome.replace(/\\/g, '\\\\\\\\'),
+      rawHome.replace(/\\/g, '\\\\'),
+      rawHome,
+      rawHome.replace(/\\/g, '/'),
+    ];
+    const seen = new Set<string>();
+    for (const variant of homeVariants) {
+      if (!variant || seen.has(variant)) continue;
+      seen.add(variant);
+      const regex = new RegExp(
+        escapeRegExp(variant),
+        process.platform === 'win32' ? 'gi' : 'g',
+      );
+      const matches = output.match(regex);
+      if (matches && matches.length > 0) {
+        output = output.replace(regex, '<HOME>');
+        redactionCount += matches.length;
+        appliedRules.add('home-dir');
+      }
+    }
   }
 
   // 2. Scrub dynamic .env.private values AND their Base64 / Hex / URL encodings

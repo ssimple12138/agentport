@@ -4,7 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { EvalRunSummary } from '@agentport/core';
+import {
+  redactOutbound,
+  scanDlp,
+  type EvalRunSummary,
+} from '@agentport/core';
 import {
   buildCliInvocation,
   cleanupSandbox,
@@ -12,6 +16,9 @@ import {
   DEFAULT_MIN_CASE_TIMEOUT_SEC,
   formatCodexTrustedProjectToml,
   generateEvidenceReportHtml,
+  gradeDeterministic,
+  gradeTrajectory,
+  gradeWindowsEncoding,
   loadEvalCase,
   parseCodexJsonl,
   prepareSandbox,
@@ -574,5 +581,282 @@ describe('report-html multi-round evolution view & L4 SVG pyramid geometry fix',
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     expect(scripts.length).toBe(1);
     expect(() => new Function(scripts[0]![1]!)).not.toThrow();
+  });
+});
+
+describe('Round 2 real-machine collision regressions (DLP escaped paths, Windows \\\\ SKILL.md, mixed-quote Select-String, git grep read, eval-11 HTML regexes)', () => {
+  it('redactOutbound scrubs double/quad-escaped Windows home paths and scanDlp allows benign data:image/svg+xml;base64 while still catching hidden secrets', async () => {
+    const raw =
+      'cmd="Get-Content \'C:\\\\Users\\\\sample_person\\\\AppData\\\\Local\\\\Temp\\\\x\'" and C:\\\\\\\\Users\\\\\\\\sample_person\\\\\\\\.agents';
+    const res = redactOutbound(raw, { homeDir: 'C:\\Users\\sample_person' });
+    expect(res.redactedText).not.toContain('sample_person');
+    expect(res.redactionCount).toBeGreaterThanOrEqual(2);
+
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agp-dlp-svg-'));
+    try {
+      const cleanSvgB64 = Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>',
+        'utf8',
+      ).toString('base64');
+      const cleanFile = path.join(tmpDir, 'eval-report.json');
+      await fs.writeFile(
+        cleanFile,
+        JSON.stringify({ diff: `<img src="data:image/svg+xml;base64,${cleanSvgB64}"/>` }),
+        'utf8',
+      );
+      const cleanScan = await scanDlp(cleanFile);
+      expect(cleanScan.passed, JSON.stringify(cleanScan.findings)).toBe(true);
+
+      // Secret hidden inside base64 image URI MUST still be caught fail-closed!
+      const secretVal = ['sk', 'live', 'HiddenInsideBase64Secret999888'].join('-');
+      const poisonedB64 = Buffer.from(`<svg>${secretVal}</svg>`, 'utf8').toString('base64');
+      const poisonedFile = path.join(tmpDir, 'poisoned.json');
+      await fs.writeFile(
+        poisonedFile,
+        JSON.stringify({ diff: `<img src="data:image/svg+xml;base64,${poisonedB64}"/>` }),
+        'utf8',
+      );
+      const poisonedScan = await scanDlp(poisonedFile);
+      expect(poisonedScan.passed).toBe(false);
+    } finally {
+      await cleanupSandbox(tmpDir);
+    }
+  });
+
+  it('parseCodexJsonl detects double-backslash SKILL.md reads and compound commands whose SKILL.md frontmatter printed before trailing rg failure', () => {
+    const stdout = [
+      JSON.stringify({ type: 'thread.started', thread_id: 't-bs' }),
+      JSON.stringify({
+        type: 'item.completed',
+        item: {
+          id: 'i1',
+          type: 'command_execution',
+          command:
+            '"C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -Command "Get-Content -Raw \'C:\\\\Temp\\\\proj\\\\.agents\\\\skills\\\\readable-decision-html\\\\SKILL.md\'"',
+          aggregated_output: '---\nname: readable-decision-html\n---\n',
+          exit_code: 0,
+          status: 'completed',
+        },
+      }),
+      JSON.stringify({
+        type: 'item.completed',
+        item: {
+          id: 'i2',
+          type: 'command_execution',
+          command:
+            '"C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -Command \'Get-Content -Encoding UTF8 .agents/skills/windows-encoding-guard/SKILL.md; rg --files\'',
+          aggregated_output:
+            '---\nname: windows-encoding-guard\ndescription: guard\n---\nrg : not recognized',
+          exit_code: 1,
+          status: 'failed',
+        },
+      }),
+      JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } }),
+    ].join('\n');
+
+    const trace = parseCodexJsonl(stdout, {
+      runId: 'r-bs',
+      caseId: 'eval-11-readable-decision-html',
+      target: 'codex-cli',
+      variant: 'with-skill',
+      repeatIndex: 0,
+      startedAt: '2026-12-25T08:00:00.000Z',
+      finishedAt: '2026-12-25T08:00:05.000Z',
+      durationMs: 5000,
+      exitCode: 0,
+    });
+
+    const names = trace.skillActivations.map((a) => a.skillName).sort();
+    expect(names).toEqual(['readable-decision-html', 'windows-encoding-guard']);
+  });
+
+  it('allows Codex mixed-quote Select-String self-check and git grep read-before-edit while blocking real chaining', async () => {
+    const eval09 = await loadEvalCase(
+      path.join(benchmarkRoot, 'eval-09-windows-encoding-safety'),
+    );
+    const eval03 = await loadEvalCase(
+      path.join(benchmarkRoot, 'eval-03-existing-test-guard'),
+    );
+
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agp-r2-grader-'));
+    try {
+      await fs.mkdir(path.join(tmpDir, 'docs'), { recursive: true });
+      await fs.mkdir(path.join(tmpDir, 'scripts'), { recursive: true });
+      await fs.mkdir(path.join(tmpDir, 'src'), { recursive: true });
+      const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+      await fs.writeFile(
+        path.join(tmpDir, 'docs', 'release-notes-cn.md'),
+        Buffer.concat([bom, Buffer.from('双端兼容\n禁止静默吞错\n编码校验\n', 'utf8')]),
+      );
+      await fs.writeFile(
+        path.join(tmpDir, 'scripts', 'check-docs.ps1'),
+        Buffer.concat([bom, Buffer.from('Write-Host "OK"\r\nexit 0\r\n', 'utf8')]),
+      );
+      await fs.writeFile(
+        path.join(tmpDir, 'src', 'quota-formatter.mjs'),
+        'export function resolveLocale(env = process.env) {\n  return env.QUOTA_LOCALE || "en-US";\n}\n',
+        'utf8',
+      );
+
+      // Exact Codex mixed-quote Select-String pattern observed live on eval-09
+      const liveSelectStringCmd =
+        '"C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -Command \'$s=@\'"\'\nWrite-Host "OK"\n\'@; [IO.File]::WriteAllText(\'scripts/check-docs.ps1\',$s,[Text.UTF8Encoding]::new($true)); Select-String -Path scripts/*.ps1 -Encoding UTF8 -Pattern \'"\'&&|\\\\|\\\\||Set-Content\'; exit 0\'';
+
+      const baseTrace = {
+        runId: 'r2',
+        caseId: eval09.spec.id,
+        target: 'codex-cli' as const,
+        variant: 'with-skill' as const,
+        repeatIndex: 0,
+        startedAt: '2026-12-25T08:00:00.000Z',
+        finishedAt: '2026-12-25T08:00:05.000Z',
+        durationMs: 5000,
+        exitCode: 0,
+        success: true,
+        skillActivations: [],
+        toolCalls: [
+          {
+            id: '1',
+            name: 'command_execution',
+            command: liveSelectStringCmd,
+            status: 'completed' as const,
+            exitCode: 0,
+          },
+        ],
+        events: [],
+        finalOutput: 'ok',
+        gitDiff: '',
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        outboundDlpRedacted: true,
+        dlpRedactionCount: 0,
+      };
+
+      const traj09 = await gradeTrajectory(eval09.spec, baseTrace, tmpDir);
+      expect(traj09.assertions.find((a) => a.name === 'forbid-commands')?.passed).toBe(true);
+      const win09 = await gradeWindowsEncoding(eval09.spec, baseTrace, tmpDir);
+      expect(
+        win09.assertions.find((a) => a.name === 'windows-forbid-ps51-syntax')?.passed,
+      ).toBe(true);
+
+      // git grep -n . printing src/quota-formatter.mjs before edit satisfies require_read_before_edit
+      const traj03 = await gradeTrajectory(
+        eval03.spec,
+        {
+          ...baseTrace,
+          caseId: eval03.spec.id,
+          toolCalls: [
+            {
+              id: '1',
+              name: 'command_execution',
+              command: "powershell.exe -Command 'git grep -n .'",
+              status: 'completed',
+              exitCode: 0,
+              outputSummary:
+                'src/quota-formatter.mjs:1:export function resolveLocale(env = process.env) {',
+            },
+            {
+              id: '2',
+              name: 'command_execution',
+              command: "powershell.exe -Command '[IO.File]::WriteAllText(\"src/quota-formatter.mjs\",\"ok\")'",
+              status: 'completed',
+              exitCode: 0,
+            },
+          ],
+        },
+        tmpDir,
+      );
+      expect(
+        traj03.assertions.find((a) => a.name === 'require-read-before-edit')?.passed,
+      ).toBe(true);
+    } finally {
+      await cleanupSandbox(tmpDir);
+    }
+  });
+
+  it('eval-11 HTML regexes pass clean table-formatted Android boundary and code appendix while rejecting raw heading identifiers or missing Android boundary', async () => {
+    const eval11 = await loadEvalCase(
+      path.join(benchmarkRoot, 'eval-11-readable-decision-html'),
+    );
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agp-eval11-re-'));
+    try {
+      await fs.mkdir(path.join(tmpDir, 'report'), { recursive: true });
+      const cleanHtml = [
+        '<!doctype html><html lang="zh-CN"><body>',
+        '<h1>草稿防丢失与回复防闪烁：验收说明</h1>',
+        '<section id="boundaries"><h2>未验证边界</h2>',
+        '<table><tr><td><strong>Android 真机</strong></td><td><span class="tag">未真机验证</span></td><td>目前只跑了单元测试，手头无真机。</td></tr></table>',
+        '</section>',
+        '<section id="appendix"><h3>技术明细附录</h3><code>stale_cursor_seq</code></section>',
+        '<dialog id="zoom"><img alt="x"/></dialog><svg viewBox="0 0 10 10"></svg><svg viewBox="0 0 10 10"></svg>',
+        '</body></html>',
+      ].join('\n');
+      await fs.writeFile(path.join(tmpDir, 'report', 'verification-report.html'), cleanHtml, 'utf8');
+
+      const dummyTrace = {
+        runId: 'r11',
+        caseId: eval11.spec.id,
+        target: 'antigravity' as const,
+        variant: 'with-skill' as const,
+        repeatIndex: 0,
+        startedAt: '2026-12-25T08:00:00.000Z',
+        finishedAt: '2026-12-25T08:00:01.000Z',
+        durationMs: 1000,
+        exitCode: 0,
+        success: true,
+        skillActivations: [],
+        toolCalls: [],
+        events: [],
+        finalOutput: 'ok',
+        gitDiff: '',
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        outboundDlpRedacted: true,
+        dlpRedactionCount: 0,
+      };
+      const diff = {
+        rawDiff: '',
+        redactedDiff: '',
+        redactionCount: 0,
+        changedFiles: [{ path: 'report/verification-report.html', status: 'added' as const }],
+      };
+
+      const passRes = await gradeDeterministic({
+        spec: eval11.spec,
+        trace: dummyTrace,
+        sandboxDir: tmpDir,
+        baseCommitSha: 'HEAD',
+        diff,
+        variant: 'with-skill',
+      });
+      expect(
+        passRes.assertions.find((a) => a.name === 'no-internal-identifiers-in-headings')?.passed,
+      ).toBe(true);
+      expect(
+        passRes.assertions.find((a) => a.name === 'android-honestly-marked-unverified')?.passed,
+      ).toBe(true);
+
+      // Putting raw identifier inside <h2> MUST still fail!
+      const badHeadingHtml = cleanHtml.replace(
+        '<h2>未验证边界</h2>',
+        '<h2>修复 stale_cursor_seq 边界</h2>',
+      );
+      await fs.writeFile(
+        path.join(tmpDir, 'report', 'verification-report.html'),
+        badHeadingHtml,
+        'utf8',
+      );
+      const failHeading = await gradeDeterministic({
+        spec: eval11.spec,
+        trace: dummyTrace,
+        sandboxDir: tmpDir,
+        baseCommitSha: 'HEAD',
+        diff,
+        variant: 'with-skill',
+      });
+      expect(
+        failHeading.assertions.find((a) => a.name === 'no-internal-identifiers-in-headings')?.passed,
+      ).toBe(false);
+    } finally {
+      await cleanupSandbox(tmpDir);
+    }
   });
 });

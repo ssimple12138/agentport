@@ -402,16 +402,25 @@ function unwrapShellCommand(cmd: string): string {
 
 function stripQuotedSearchPatterns(script: string): string {
   // Remove quoted literal arguments passed to diagnostic search/check calls so self-checks like
-  // `Select-String -Pattern '&&'`, `$st.Contains('&&')`, `$st -match '&&'`, or `$st -like '*&&*'`
+  // `Select-String -Pattern '&&'`, `Select-String -Pattern '"'&&|\\|\\||Set-Content'`,
+  // `$st.Contains('&&')`, `$st -match '&&'`, or `$st -like '*&&*'`
   // do not false-positive as forbidden shell chaining, while preserving real `echo a && echo b`.
   return script
     .replace(
-      /\b(?:Select-String|rg|grep)\b(?:[^\r\n;|&'"]|'(?:''|[^'])*'|"(?:\\.|`.|[^"\\`])*"|\\"(?:[^"\\]|\\[^"])*\\"|`"(?:[^"`]|`.)*`")*/gi,
-      (m) =>
-        m.replace(
-          /'(?:''|[^'])*'|"(?:\\.|`.|[^"\\`])*"|\\"(?:[^"\\]|\\[^"])*\\"|`"(?:[^"`]|`.)*`"/g,
+      /\b(?:Select-String|rg|grep)\b(?:\s+-Pattern\s+(?:(?:'"'|"')[^'"\r\n;]+['"]|'(?:''|[^'])*'|"(?:\\.|`.|[^"\\`])*"|\\"(?:[^"\\]|\\[^"])*\\"|`"(?:[^"`]|`.)*`"|[^\s'"\r\n;&|]+)|(?:'"'|"')[^'"\r\n;]+['"]|'(?:''|[^'])*'|"(?:\\.|`.|[^"\\`])*"|\\"(?:[^"\\]|\\[^"])*\\"|`"(?:[^"`]|`.)*`"|[^\r\n;|&'"])*/gi,
+      (m) => {
+        // Preserve any trailing shell chaining operator appended OUTSIDE quoted arguments
+        // (e.g. `Select-String -Pattern '&&' file.ps1 && echo chained`).
+        let stripped = m.replace(
+          /(?:'"'|"')[^'"\r\n;]+['"]|'(?:''|[^'])*'|"(?:\\.|`.|[^"\\`])*"|\\"(?:[^"\\]|\\[^"])*\\"|`"(?:[^"`]|`.)*`"/g,
           '""',
-        ),
+        );
+        stripped = stripped.replace(
+          /(-Pattern\s+)([^\s'"\r\n;&|]+)/gi,
+          '$1""',
+        );
+        return stripped;
+      },
     )
     .replace(
       /\.(?:includes|contains|indexOf|lastIndexOf|startsWith|endsWith|match|test)\(\s*(?:'(?:''|[^'])*'|"(?:\\.|`.|[^"\\`])*"|\\"(?:[^"\\]|\\[^"])*\\"|`"(?:[^"`]|`.)*`"|\/[^/\r\n]+\/[gimsuy]*)(?:\s*,\s*[^)\r\n;|&]+)?\s*\)/gi,
@@ -506,7 +515,7 @@ export async function gradeTrajectory(
         }
         const isBulkReadCmd =
           Boolean(tc.command) &&
-          /(?:readallbytes|readalltext|get-content|\bcat\b|\bhead\b|readfilesync)/i.test(
+          /(?:readallbytes|readalltext|get-content|\bcat\b|\bhead\b|readfilesync|\bgit\s+grep\b)/i.test(
             tc.command!,
           );
         const outLower = (tc.outputSummary ?? '').toLowerCase();
