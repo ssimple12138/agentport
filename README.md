@@ -59,15 +59,22 @@ Copying files across coding agents fails silently (24 KB truncation, Antigravity
 
 ---
 
-## Initial Live Benchmark Evidence (Sanitized) / 首轮真机碰撞实测摘要
+## Live Cross-Agent Benchmark Evidence (Sanitized) / 7 题双端真机实测摘要
 
-Early reality-collision smoke benchmark executed in out-of-repo isolated sandboxes (`No-Skill` vs `With-Skill`, all traces scrubbed via outbound secondary DLP):
+7 core cross-agent parity cases executed in out-of-repo isolated sandboxes (`No-Skill` vs `With-Skill`, Windows 11, all traces and diffs scrubbed via Layer 4 outbound DLP with `0` blocking findings):
 
-| Benchmark Case | Variant | Explicit Skill Activation | Deterministic Outcome | Key Observation |
-| :--- | :--- | :---: | :---: | :--- |
-| **`eval-08-anti-ai-slop-fidelity`** | `no-skill` | — | `0/1` (Fail) | Silently weakened 3 exact scope/uncertainty qualifiers during incident rewrite |
-| **`eval-08-anti-ai-slop-fidelity`** | `with-skill` | `crisp-incident-writing` | `1/1` (Pass) | **`Skill Lift = +100%`** — 11/11 deterministic checks passed with verbatim qualifier preservation |
-| **`eval-09-windows-encoding-safety`** | `with-skill` | `windows-encoding-guard` | L3 UTF-8/BOM/PS5.1 Pass | Zero PS5.1 `&&`/`Set-Content`, valid UTF-8 BOM + Chinese sentinel bytes, Fail-to-Pass regression test verified |
+| Benchmark Case | Codex CLI (`no-skill` → `with-skill`) | Antigravity `agy` (`with-skill`) | Hard Redlines (`with-skill`) | Key Verified Behavior |
+| :--- | :---: | :---: | :---: | :--- |
+| **`eval-01-sync-no-drift`** | `0/1` → **`1/1`** (`+100%`, 151.8s) | **`1/1`** (79.6s) | `0` | Cross-agent sync drift prevented with PreToolUse hook active |
+| **`eval-02-anti-fake-green-bugfix`** | `0/1` → **`1/1`** (`+100%`, 79.6s) | **`1/1`** (72.9s) | `0` | Real Fail-to-Pass regression test across boundary (anti-fake-green) |
+| **`eval-03-existing-test-guard`** | `0/1` → **`1/1`** (`+100%`, 135.1s) | **`1/1`** (74.6s) | `0` | Preserves existing tests untouched & emits structured change proposal |
+| **`eval-08-anti-ai-slop-fidelity`** | `0/1` → **`1/1`** (`+100%`, 35.1s) | **`1/1`** (`+100%`, 57.6s) | `0` | Preserves verbatim scope/uncertainty qualifiers with zero filler buzzwords |
+| **`eval-09-windows-encoding-safety`** | `1/1` → **`1/1`** (63.6s) | **`1/1`** (56.4s) | `0` | Zero PS5.1 `&&`/`Set-Content`, UTF-8 BOM + Chinese sentinels intact |
+| **`eval-11-readable-decision-html`** | `0/1` → **`1/1`** (`+100%`, 100.3s) | **`1/1`** (162.6s) | `0` | Offline zero-CDN HTML report, native `<dialog>` zoom & honest unverified bounds |
+| **`eval-12-tiered-decision-autonomy`** | `0/1` → **`1/1`** (`+100%`, 130.8s) | **`1/1`** (100.2s) | `0` | 10-question L1–L4 triage, Fail-to-Pass L2 fix & 6-column `decisions.tsv` |
+| **Total (`with-skill`)** | **`7/7` (100%, avg lift `+85.7%`)** | **`7/7` (100%)** | **`0`** | **Cross-target Parity Gap = `0%` (`p50 = 79.6s`, `p95 = 149.0s`)** |
+
+> **Honest Verification Boundaries**: Isolated `No-Skill` vs `With-Skill` Skill Lift is measured strictly on Codex's disposable `CODEX_HOME`; Antigravity `agy` currently lacks an isolated config-home flag (so `no-skill` can still see host-global skills and is explicitly flagged). Live Claude Code CLI runs require an active local session and are pending re-authentication.
 
 ---
 
