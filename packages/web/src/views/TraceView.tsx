@@ -385,7 +385,11 @@ export function TraceView({
   theme: ThemeMode;
   onRerunSingleCase: (req: EvalRunRequest) => void;
 }) {
-  const activeRun = runs[0] ?? null;
+  const [selectedRunId, setSelectedRunId] = useState<string>('');
+  const activeRun = useMemo(() => {
+    if (runs.length === 0) return null;
+    return runs.find((r) => r.runId === selectedRunId) ?? runs[0]!;
+  }, [runs, selectedRunId]);
 
   // Gather all cases that have traces
   const casesWithTraces = useMemo(() => {
@@ -425,6 +429,15 @@ export function TraceView({
     return init;
   });
   const [showEditorDiff, setShowEditorDiff] = useState(false);
+
+  // Auto-align selectedCaseId when activeRun switches (e.g. demo -> live ~/.agentport/eval-runs)
+  useEffect(() => {
+    if (casesWithTraces.length > 0 && !casesWithTraces.includes(selectedCaseId)) {
+      setSelectedCaseId(casesWithTraces[0]!);
+      setLeftSlotKey('');
+      setRightSlotKey('');
+    }
+  }, [casesWithTraces, selectedCaseId]);
 
   // Sync intent from EvalView cell click
   useEffect(() => {
@@ -481,6 +494,23 @@ export function TraceView({
       <Card className="p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
+            {runs.length > 1 && (
+              <select
+                value={activeRun?.runId ?? ''}
+                onChange={(e) => {
+                  setSelectedRunId(e.target.value);
+                  setLeftSlotKey('');
+                  setRightSlotKey('');
+                }}
+                className="h-8 rounded-lg border border-[var(--ap-border)] bg-[var(--ap-elevated)] px-2.5 font-mono text-xs text-[var(--ap-text)] outline-none"
+              >
+                {runs.map((r) => (
+                  <option key={r.runId} value={r.runId}>
+                    {r.runId}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               value={selectedCaseId}
               onChange={(e) => {

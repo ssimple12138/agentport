@@ -23,6 +23,8 @@ import {
 } from '@agentport/core';
 import {
   exportPromptfooConfig,
+  extractEvalRunSummary,
+  getDefaultEvalRunsDir,
   listSavedEvalRuns,
   loadEvalCases,
   runEvalSuite,
@@ -378,7 +380,7 @@ export class FileSystemEvalService implements ServerEvalService {
         path.join(process.cwd(), 'starter-packs', 'eval-benchmark'),
     );
     this.runsDir = path.resolve(
-      options.runsDir ?? path.join(this.homeDir, '.agentport', 'eval-runs'),
+      options.runsDir ?? getDefaultEvalRunsDir(this.homeDir),
     );
     this.dlpOpts = {
       homeDir: this.homeDir,
@@ -421,10 +423,10 @@ export class FileSystemEvalService implements ServerEvalService {
     for (const entry of entries) {
       if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
       const fullPath = path.join(this.runsDir, entry.name);
-      const raw = await fs.readFile(fullPath, 'utf8');
+      const raw = (await fs.readFile(fullPath, 'utf8')).replace(/^\uFEFF/, '');
       try {
-        const parsed = JSON.parse(raw) as EvalRunSummary;
-        if (parsed && typeof parsed.runId === 'string' && Array.isArray(parsed.cells)) {
+        const parsed = extractEvalRunSummary(JSON.parse(raw));
+        if (parsed) {
           // Mandatory outbound secondary DLP on every local JSON snapshot read
           runs.push(redactEvalRunSummary(parsed, this.dlpOpts));
         }
@@ -433,7 +435,12 @@ export class FileSystemEvalService implements ServerEvalService {
       }
     }
 
-    runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    runs.sort((a, b) => {
+      const timeA = Date.parse(a.createdAt || a.finishedAt || '') || 0;
+      const timeB = Date.parse(b.createdAt || b.finishedAt || '') || 0;
+      if (timeB !== timeA) return timeB - timeA;
+      return (b.createdAt ?? '').localeCompare(a.createdAt ?? '');
+    });
     return { runs };
   }
 
@@ -808,7 +815,7 @@ export class AgentPortEvalService implements ServerEvalService {
       options.defaultProfileDir ?? resolveDefaultProfileDir(),
     );
     this.runsDir = path.resolve(
-      options.runsDir ?? path.join(this.homeDir, '.agentport', 'eval-runs'),
+      options.runsDir ?? getDefaultEvalRunsDir(this.homeDir),
     );
     this.dlpOpts = {
       homeDir: this.homeDir,

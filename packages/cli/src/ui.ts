@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getDefaultEvalRunsDir } from '@agentport/eval';
 import {
   resolveDefaultBenchmarkDir,
   resolveDefaultProfileDir,
@@ -55,12 +57,18 @@ export async function startUiServer(
   options: RunUiOptions = {},
 ): Promise<RunningAgentPortServer> {
   const port = options.port ?? 4318;
+  const resolvedHomeDir = options.homeDir
+    ? path.resolve(options.homeDir)
+    : os.homedir();
   const benchmarkDir = options.benchmarkDir
     ? path.resolve(options.benchmarkDir)
     : resolveDefaultBenchmarkDir();
   const defaultProfileDir = options.profileDir
     ? path.resolve(options.profileDir)
     : resolveDefaultProfileDir();
+  const evalRunsDir = options.evalRunsDir
+    ? path.resolve(options.evalRunsDir)
+    : getDefaultEvalRunsDir(resolvedHomeDir);
   const webDistDir = options.webDistDir
     ? path.resolve(options.webDistDir)
     : resolveDefaultWebDistDir();
@@ -68,15 +76,13 @@ export async function startUiServer(
   const server = await startServer({
     host: '127.0.0.1',
     port,
-    defaultHomeDir: options.homeDir ? path.resolve(options.homeDir) : undefined,
+    defaultHomeDir: resolvedHomeDir,
     defaultWorkspaceDir: options.workspaceDir
       ? path.resolve(options.workspaceDir)
       : undefined,
     defaultProfileDir,
     benchmarkDir,
-    evalRunsDir: options.evalRunsDir
-      ? path.resolve(options.evalRunsDir)
-      : undefined,
+    evalRunsDir,
     webDistDir,
   });
 

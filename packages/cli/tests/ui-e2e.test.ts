@@ -301,4 +301,124 @@ describe('Wave 3 end-to-end CLI integration (ui daemon + eval + ingest)', () => 
     expect(ingestJson.runId).toMatch(/^ingest-/);
     expect(ingestJson.dlpResult.passed).toBe(true);
   });
+
+  it('auto-loads saved real eval runs from default <home>/.agentport/eval-runs/ in `agentport ui` without passing --runs-dir', async () => {
+    const binPath = path.resolve(
+      process.cwd(),
+      'packages',
+      'cli',
+      'dist',
+      'bin.js',
+    );
+    const tmpHomeDir = await makeTempDir('agentport-ui-autoload-home-');
+    const defaultRunsDir = path.join(tmpHomeDir, '.agentport', 'eval-runs');
+    await fs.mkdir(defaultRunsDir, { recursive: true });
+
+    await fs.writeFile(
+      path.join(defaultRunsDir, 'live-run-1.json'),
+      JSON.stringify({
+        runId: 'live-autoload-e2e-run',
+        createdAt: '2026-12-25T04:08:29.786Z',
+        status: 'completed',
+        tier: 'core',
+        targets: ['codex-cli', 'antigravity'],
+        caseIds: ['eval-01-sync-no-drift'],
+        cells: [],
+        skillLifts: [],
+        aggregate: {
+          overallPassRate: 0.6,
+          p50DurationMs: 74521,
+          p95DurationMs: 122259,
+          totalTokens: 1000,
+          totalEstimatedCostUsd: 0.01,
+          parityGapMax: 1,
+          costRegressionAlert: 'ok',
+        },
+      }),
+      'utf8',
+    );
+
+    const child = spawn(
+      process.execPath,
+      [binPath, 'ui', '--port', '0', '--no-open', '--home', tmpHomeDir],
+      { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
+    );
+
+    let stdoutBuf = '';
+    let stderrBuf = '';
+
+    try {
+      const exchangeUrl = await new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(
+            new Error(
+              `Timed out waiting for agentport ui startup. stdout=${stdoutBuf} stderr=${stderrBuf}`,
+            ),
+          );
+        }, 15_000);
+        child.stdout.setEncoding('utf8');
+        child.stderr.setEncoding('utf8');
+        child.stderr.on('data', (chunk: string) => {
+          stderrBuf += chunk;
+        });
+        child.stdout.on('data', (chunk: string) => {
+          stdoutBuf += chunk;
+          const match =
+            /http:\/\/127\.0\.0\.1:(\d+)\/auth\/exchange\?token=([0-9a-f]+)/i.exec(
+              stdoutBuf,
+            );
+          if (match) {
+            clearTimeout(timer);
+            resolve(match[0]);
+          }
+        });
+      });
+
+      const parsedUrl = new URL(exchangeUrl);
+      const port = Number.parseInt(parsedUrl.port, 10);
+      const exch = await httpGet({
+        port,
+        path: `${parsedUrl.pathname}${parsedUrl.search}`,
+        headers: { Host: `127.0.0.1:${port}` },
+      });
+      const rawCookie = Array.isArray(exch.headers['set-cookie'])
+        ? exch.headers['set-cookie'][0] ?? ''
+        : String(exch.headers['set-cookie'] ?? '');
+      const cookiePair = rawCookie.split(';')[0] ?? '';
+
+      const runsRes = await httpGet({
+        port,
+        path: API_ROUTES.evalRuns,
+        headers: { Host: `127.0.0.1:${port}`, Cookie: cookiePair },
+      });
+      expect(runsRes.status).toBe(200);
+      const runsPayload = JSON.parse(runsRes.body) as {
+        runs: Array<{ runId: string }>;
+      };
+      expect(runsPayload.runs.map((r) => r.runId)).toEqual([
+        'live-autoload-e2e-run',
+      ]);
+    } finally {
+      if (child.exitCode === null && !child.killed) {
+        if (process.platform === 'win32' && child.pid) {
+          spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+            windowsHide: true,
+          });
+        } else {
+          child.kill('SIGTERM');
+        }
+      }
+      await new Promise<void>((resolve) => {
+        if (child.exitCode !== null) {
+          resolve();
+          return;
+        }
+        const t = setTimeout(resolve, 3_000);
+        child.once('exit', () => {
+          clearTimeout(t);
+          resolve();
+        });
+      });
+    }
+  });
 });

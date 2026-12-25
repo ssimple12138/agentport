@@ -171,4 +171,142 @@ describe('agentport CLI workflows (init -> dlp-check -> sync dry-run/apply -> ro
     expect(badRun.status).toBe(2);
     expect(JSON.parse(badRun.stdout).passed).toBe(false);
   });
+
+  it('generates a self-contained HTML verification report via `agentport report --run --meta --out` with inline PNG data URI', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const binPath = path.resolve(
+      process.cwd(),
+      'packages',
+      'cli',
+      'dist',
+      'bin.js',
+    );
+    const tmpDir = await makeTempDir('agentport-cli-report-');
+    const runPath = path.join(tmpDir, 'eval-run.json');
+    const metaPath = path.join(tmpDir, 'meta.json');
+    const pngPath = path.join(tmpDir, 'shot.png');
+    const outPath = path.join(tmpDir, 'evidence-report.html');
+
+    // Valid 1x1 PNG bytes
+    await fs.writeFile(
+      pngPath,
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    );
+
+    await fs.writeFile(
+      runPath,
+      JSON.stringify({
+        summary: {
+          runId: 'cli-report-test-run',
+          createdAt: '2026-12-25T04:00:00.000Z',
+          status: 'completed',
+          tier: 'core',
+          targets: ['codex-cli', 'antigravity'],
+          caseIds: ['eval-01-sync-no-drift'],
+          cells: [
+            {
+              caseId: 'eval-01-sync-no-drift',
+              target: 'antigravity',
+              variant: 'with-skill',
+              repeatsRun: 1,
+              passCount: 1,
+              passRate: 1,
+              majorityAt3Passed: true,
+              passCubedPassed: true,
+              hardRedlineViolations: 0,
+              medianDurationMs: 2500,
+              maxDurationMs: 2500,
+              totalTokens: 1500,
+              estimatedCostUsd: 0.01,
+              assertions: [
+                {
+                  name: 'cli-execution-succeeded',
+                  layer: 'L3-outcome',
+                  type: 'execution_success',
+                  passed: true,
+                  detail: 'Clean exit 0',
+                },
+              ],
+              traces: [],
+            },
+          ],
+          skillLifts: [],
+          aggregate: {
+            overallPassRate: 1,
+            p50DurationMs: 2500,
+            p95DurationMs: 2500,
+            totalTokens: 1500,
+            totalEstimatedCostUsd: 0.01,
+            parityGapMax: 0,
+            costRegressionAlert: 'ok',
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    await fs.writeFile(
+      metaPath,
+      JSON.stringify({
+        title: 'CLI 端到端可视化验收测试',
+        verifications: [
+          {
+            id: 'V1',
+            title: 'CLI 报告构建验证',
+            evidenceType: 'CLI 集成单测',
+            metrics: '1/1 PASS',
+            summary: '验证单文件零依赖输出与图片内联编码。',
+          },
+        ],
+        screenshots: [
+          {
+            title: '示例实拍截图',
+            tag: '修复后',
+            tagTone: 'after',
+            filePath: pngPath,
+          },
+          {
+            title: '不存在的截图应安全跳过',
+            filePath: path.join(tmpDir, 'missing.png'),
+          },
+        ],
+      }),
+      'utf8',
+    );
+
+    const runRes = spawnSync(
+      process.execPath,
+      [
+        binPath,
+        'report',
+        '--run',
+        runPath,
+        '--meta',
+        metaPath,
+        '--out',
+        outPath,
+        '--json',
+      ],
+      { encoding: 'utf8', windowsHide: true },
+    );
+    expect(runRes.status).toBe(0);
+    const metaOut = JSON.parse(runRes.stdout) as {
+      runId: string;
+      embeddedScreenshots: number;
+      skippedScreenshots: number;
+      bytes: number;
+    };
+    expect(metaOut.runId).toBe('cli-report-test-run');
+    expect(metaOut.embeddedScreenshots).toBe(1);
+    expect(metaOut.skippedScreenshots).toBe(1);
+    expect(metaOut.bytes).toBeGreaterThan(2000);
+
+    const html = await fs.readFile(outPath, 'utf8');
+    expect(html).toContain('CLI 端到端可视化验收测试');
+    expect(html).toContain('data:image/png;base64,iVBORw0KGgo');
+    expect(html).not.toContain(pngPath);
+  });
 });

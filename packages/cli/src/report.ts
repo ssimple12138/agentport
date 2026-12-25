@@ -1,0 +1,206 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { EvalRunSummary, RedactOutboundOptions } from '@agentport/core';
+import {
+  diagnoseEvalRunIssues,
+  extractEvalRunSummary,
+  generateEvidenceReportHtml,
+  type EvidenceIssue,
+  type EvidenceKpiCard,
+  type EvidenceScreenshot,
+  type EvidenceVerificationItem,
+} from '@agentport/eval';
+
+export interface ReportMetaFile {
+  title?: string;
+  subtitle?: string;
+  generatedAt?: string;
+  environmentSummary?: string;
+  metadata?: Record<string, string>;
+  kpiCards?: EvidenceKpiCard[];
+  issues?: EvidenceIssue[];
+  autoDiagnose?: boolean;
+  verifications?: EvidenceVerificationItem[];
+  screenshots?: EvidenceScreenshot[];
+}
+
+export interface RunReportOptions {
+  runPath: string;
+  outPath: string;
+  metaPath?: string;
+  title?: string;
+  subtitle?: string;
+  dlpOptions?: RedactOutboundOptions;
+}
+
+export interface RunReportResult {
+  runPath: string;
+  outPath: string;
+  bytes: number;
+  runId: string;
+  cellCount: number;
+  issueCount: number;
+  verificationCount: number;
+  embeddedScreenshots: number;
+  skippedScreenshots: number;
+}
+
+const IMAGE_MIME_BY_EXT: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
+
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    const stat = await fs.stat(filePath);
+    return stat.isFile();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw err;
+  }
+}
+
+async function resolveScreenshots(
+  rawShots: EvidenceScreenshot[] | undefined,
+  baseDir: string,
+): Promise<{
+  resolved: EvidenceScreenshot[];
+  embedded: number;
+  skipped: number;
+}> {
+  if (!rawShots || rawShots.length === 0) {
+    return { resolved: [], embedded: 0, skipped: 0 };
+  }
+
+  const resolved: EvidenceScreenshot[] = [];
+  let embedded = 0;
+  let skipped = 0;
+
+  for (const shot of rawShots) {
+    if (shot.dataUri && shot.dataUri.startsWith('data:image/')) {
+      resolved.push({
+        id: shot.id,
+        title: shot.title,
+        caption: shot.caption,
+        tag: shot.tag,
+        tagTone: shot.tagTone,
+        dataUri: shot.dataUri,
+      });
+      embedded += 1;
+      continue;
+    }
+
+    if (shot.filePath) {
+      const absImg = path.isAbsolute(shot.filePath)
+        ? shot.filePath
+        : path.resolve(baseDir, shot.filePath);
+      const ext = path.extname(absImg).toLowerCase();
+      const mime = IMAGE_MIME_BY_EXT[ext];
+      if (!mime || !(await fileExists(absImg))) {
+        skipped += 1;
+        continue;
+      }
+      const bytes = await fs.readFile(absImg);
+      const dataUri = `data:${mime};base64,${bytes.toString('base64')}`;
+      resolved.push({
+        id: shot.id,
+        title: shot.title,
+        caption: shot.caption,
+        tag: shot.tag,
+        tagTone: shot.tagTone,
+        dataUri,
+      });
+      embedded += 1;
+      continue;
+    }
+
+    skipped += 1;
+  }
+
+  return { resolved, embedded, skipped };
+}
+
+export async function runReport(
+  options: RunReportOptions,
+): Promise<RunReportResult> {
+  const absRunPath = path.resolve(options.runPath);
+  const absOutPath = path.resolve(options.outPath);
+
+  const rawRunText = (await fs.readFile(absRunPath, 'utf8')).replace(
+    /^\uFEFF/,
+    '',
+  );
+  const parsedRunJson: unknown = JSON.parse(rawRunText);
+  const runSummary: EvalRunSummary | null = extractEvalRunSummary(parsedRunJson);
+  if (!runSummary) {
+    throw new Error(
+      `Invalid eval run JSON at "${absRunPath}": expected an EvalRunSummary or { summary: EvalRunSummary } object.`,
+    );
+  }
+
+  let meta: ReportMetaFile = {};
+  let metaBaseDir = path.dirname(absRunPath);
+  if (options.metaPath) {
+    const absMetaPath = path.resolve(options.metaPath);
+    metaBaseDir = path.dirname(absMetaPath);
+    const rawMetaText = (await fs.readFile(absMetaPath, 'utf8')).replace(
+      /^\uFEFF/,
+      '',
+    );
+    meta = JSON.parse(rawMetaText) as ReportMetaFile;
+  }
+
+  const { resolved: screenshots, embedded, skipped } = await resolveScreenshots(
+    meta.screenshots,
+    metaBaseDir,
+  );
+
+  const html = generateEvidenceReportHtml({
+    title: options.title ?? meta.title,
+    subtitle: options.subtitle ?? meta.subtitle,
+    generatedAt: meta.generatedAt,
+    environmentSummary: meta.environmentSummary,
+    metadata: meta.metadata,
+    kpiCards: meta.kpiCards,
+    run: runSummary,
+    issues: meta.issues,
+    autoDiagnose: meta.autoDiagnose,
+    verifications: meta.verifications,
+    screenshots,
+    dlpOptions: {
+      homeDir: os.homedir(),
+      ...options.dlpOptions,
+    },
+  });
+
+  await fs.mkdir(path.dirname(absOutPath), { recursive: true });
+  await fs.writeFile(absOutPath, html, 'utf8');
+
+  const explicitIssues = meta.issues ?? [];
+  const autoDiagnosedCount =
+    (meta.autoDiagnose ?? explicitIssues.length === 0)
+      ? diagnoseEvalRunIssues(runSummary).length
+      : 0;
+  const issueCount =
+    explicitIssues.length > 0
+      ? meta.autoDiagnose
+        ? explicitIssues.length + autoDiagnosedCount
+        : explicitIssues.length
+      : autoDiagnosedCount;
+
+  return {
+    runPath: absRunPath,
+    outPath: absOutPath,
+    bytes: Buffer.byteLength(html, 'utf8'),
+    runId: runSummary.runId,
+    cellCount: runSummary.cells.length,
+    issueCount,
+    verificationCount: meta.verifications?.length ?? 0,
+    embeddedScreenshots: embedded,
+    skippedScreenshots: skipped,
+  };
+}

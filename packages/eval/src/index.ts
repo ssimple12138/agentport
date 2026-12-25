@@ -38,6 +38,7 @@ export * from './runners.js';
 export * from './graders.js';
 export * from './promptfoo.js';
 export * from './store.js';
+export * from './report-html.js';
 
 export type { EvalRunSummary, NormalizedTrace };
 

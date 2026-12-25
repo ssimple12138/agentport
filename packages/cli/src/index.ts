@@ -9,7 +9,11 @@ import {
   type EvalSuiteTier,
 } from '@agentport/core';
 import { scanEnvironment } from '@agentport/adapters';
-import { exportPromptfooConfig, runEvalSuite } from '@agentport/eval';
+import {
+  exportPromptfooConfig,
+  getDefaultEvalRunsDir,
+  runEvalSuite,
+} from '@agentport/eval';
 import { runIngest } from '@agentport/ingestor';
 import {
   resolveDefaultBenchmarkDir,
@@ -26,11 +30,13 @@ import {
 } from './format.js';
 import { runInit } from './init.js';
 import { runPreflight } from './preflight.js';
+import { runReport } from './report.js';
 import { defaultSnapshotDir, runSync } from './sync.js';
 import { startUiServer } from './ui.js';
 
 export * from './preflight.js';
 export * from './init.js';
+export * from './report.js';
 export * from './sync.js';
 export * from './ui.js';
 export * from './format.js';
@@ -416,7 +422,11 @@ export function createProgram(): Command {
           tier,
           targets,
           repeats: Number.isFinite(repeats) ? repeats : undefined,
-          runsDir: opts.runsDir ? path.resolve(opts.runsDir) : undefined,
+          runsDir: opts.runsDir
+            ? path.resolve(opts.runsDir)
+            : opts.dryRunMock
+              ? undefined
+              : getDefaultEvalRunsDir(),
           dryRunMock: Boolean(opts.dryRunMock),
         });
 
@@ -424,6 +434,51 @@ export function createProgram(): Command {
           process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
         } else {
           process.stdout.write(`${formatEvalReport(summary)}\n`);
+        }
+      },
+    );
+
+  program
+    .command('report')
+    .description(
+      'Generate a self-contained, zero-CDN HTML verification evidence report from an eval run JSON',
+    )
+    .requiredOption(
+      '--run <file>',
+      'Path to EvalRunSummary JSON (or wrapped { summary } report JSON)',
+    )
+    .requiredOption('--out <file>', 'Destination HTML report file path')
+    .option(
+      '--meta <file>',
+      'Optional JSON file providing structured issues, verifications, KPIs, and screenshot paths',
+    )
+    .option('--title <text>', 'Override report HTML title')
+    .option('--json', 'Output structured JSON summary')
+    .action(
+      async (opts: {
+        run: string;
+        out: string;
+        meta?: string;
+        title?: string;
+        json?: boolean;
+      }) => {
+        const result = await runReport({
+          runPath: opts.run,
+          outPath: opts.out,
+          metaPath: opts.meta,
+          title: opts.title,
+        });
+        if (opts.json) {
+          process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+        } else {
+          process.stdout.write(
+            [
+              pc.bold('AgentPort HTML Evidence Report Generated'),
+              `  Output: ${result.outPath} (${(result.bytes / 1024).toFixed(1)} KB)`,
+              `  Run ID: ${result.runId} (${result.cellCount} cells)`,
+              `  Verifications: ${result.verificationCount} · Screenshots embedded: ${result.embeddedScreenshots}${result.skippedScreenshots > 0 ? ` (skipped ${result.skippedScreenshots})` : ''}`,
+            ].join('\n') + '\n',
+          );
         }
       },
     );
