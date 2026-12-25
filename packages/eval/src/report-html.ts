@@ -2106,19 +2106,20 @@ code {
   backdrop-filter: blur(6px);
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   padding: 10px 0 12px;
   margin-bottom: 16px;
   border-bottom: 1px solid var(--border-strong);
 }
 .tab-btn {
-  font: 600 14.5px/1.2 var(--font-sans);
-  padding: 10px 16px;
+  font: 600 13px/1.25 var(--font-sans);
+  padding: 8px 12px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
   background: var(--surface);
   color: var(--ink-secondary);
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .tab-btn:hover {
@@ -2928,6 +2929,7 @@ dialog.lightbox-dialog::backdrop {
 }
 @media (max-width: 600px) {
   .headline-grid, .video-chapters { grid-template-columns: 1fr; }
+  .tab-btn { white-space: normal; }
   .page-shell { padding: 14px 12px 42px; }
   .card-section { padding: 16px; }
 }`;

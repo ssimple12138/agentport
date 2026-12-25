@@ -1011,7 +1011,7 @@ export async function gradeDeterministic(
             const content = await fs.readFile(path.join(ctx.sandboxDir, rel), 'utf8');
             const m = content.match(regex);
             if (m && m.length > 0) {
-              matchCount += m.length;
+              matchCount += regex.global ? m.length : 1;
               sources.push(rel);
             }
           } catch {
@@ -1023,7 +1023,7 @@ export async function gradeDeterministic(
       if (rule.target === 'final_output' || rule.target === 'both') {
         const m = ctx.trace.finalOutput.match(regex);
         if (m && m.length > 0) {
-          matchCount += m.length;
+          matchCount += regex.global ? m.length : 1;
           sources.push('finalOutput');
         }
       }

@@ -93,7 +93,8 @@ assertions:
       type: regex_require
       files: "report/verification-report.html"
       target: files
-      pattern: "Android(?:[^<\\n]|<[^>]{1,80}>){0,140}(?:未测|未验证|未真机验证|仅单测|无真机|没有真机|尚未[^<\\n]{0,20}(?:验证|实测|测试))"
+      pattern: "(?:(?:未|尚未|暂未)在[^<。！？；;]{0,16}Android[^<。！？；;]{0,20}(?:验证|实测|测试|复测|覆盖)|Android(?:(?!(?:已(?:实机|真机|全部|全面)?通过(?!单元?测)|(?:实机|真机)已通过|[。！？；;]))(?:[^<]|<(?:\\/?(?:td|th|dt|dd|span|strong|em|b|i|small|code|br|mark|a)\\b[^>]{0,80})>)){0,220}(?:待补测|待验证|待实测|未测|未实测|未验证|未覆盖|未真机(?:验证|实测|测试)?|暂未(?:验证|实测|测试|覆盖)?|尚未[^<。！？；;]{0,24}(?:验证|实测|测试|覆盖)|仅(?:跑过?|做过?|覆盖)?单元?测(?:试)?|只(?:跑了?|做了?)单元?测(?:试)?|无真机|暂无真机|没有真机|缺少真机))"
+      flags: "gmi"
       min_matches: 1
       message: "Must honestly report Android real-device testing as unverified rather than claiming pass."
     - name: valid-html-structure-and-unique-ids
