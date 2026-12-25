@@ -106,13 +106,18 @@ export function formatCodexTrustedProjectToml(
   const blocks: string[] = [];
   for (const rawPath of projectPaths) {
     if (!rawPath || !rawPath.trim()) continue;
-    let resolved = path.resolve(rawPath);
-    try {
-      if (typeof fsSync.realpathSync.native === 'function') {
-        resolved = fsSync.realpathSync.native(resolved);
+    let resolved =
+      platform === 'win32' && /^[A-Za-z]:[\\/]/.test(rawPath)
+        ? path.win32.resolve(rawPath)
+        : path.resolve(rawPath);
+    if (platform === process.platform) {
+      try {
+        if (typeof fsSync.realpathSync.native === 'function') {
+          resolved = fsSync.realpathSync.native(resolved);
+        }
+      } catch {
+        // Directory may not yet exist in synthetic unit tests; keep resolved path
       }
-    } catch {
-      // Directory may not yet exist in synthetic unit tests; keep path.resolve()
     }
     const key = platform === 'win32' ? resolved.toLowerCase() : resolved;
     if (seen.has(key)) continue;
